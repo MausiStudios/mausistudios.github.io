@@ -23,11 +23,11 @@
     }
 
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; scroll-padding-top: 80px; }
+    html { scroll-behavior: smooth; scroll-padding-top: 80px; background: #000; }
 
     body {
       font-family: 'Baloo 2', 'Comic Sans MS', cursive;
-      background: var(--yellow);
+      background: transparent;
       color: var(--brown);
       overflow-x: hidden;
       line-height: 1.5;
@@ -63,6 +63,7 @@
 
     /* ───── HERO ───── */
     .hero {
+      background: var(--yellow);
       position: relative; text-align: center;
       padding: 96px 24px 84px; overflow: hidden;
     }
@@ -163,7 +164,7 @@
     }
     .games-grid {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 32px; max-width: 960px; margin: 0 auto;
+      gap: 32px; max-width: 1040px; margin: 0 auto;
     }
     .game-card {
       display: flex; flex-direction: column;
@@ -181,6 +182,17 @@
     }
     .banner-wordle { background: linear-gradient(135deg, #6aaa64 0%, #c9b458 50%, #787c7e 100%); }
     .banner-rng    { background: linear-gradient(135deg, var(--green-light) 0%, var(--green) 100%); }
+
+    .banner-dll { background: #1e1e2e; }
+    .dll-code {
+      width: 78%; padding: 12px 16px; text-align: left;
+      font: 700 0.85rem/1.5 'Courier New', Consolas, monospace; color: #cdd6f4;
+      background: #11111b; border: 3px solid var(--brown); border-radius: 10px;
+      box-shadow: 2px 2px 0 var(--brown);
+    }
+    .dll-code .k { color: #cba6f7; } .dll-code .f { color: #89b4fa; } .dll-code .s { color: #a6e3a1; }
+    .dll-code .bad { color: #f38ba8; }
+    .game-tag-tool { color: var(--blue); background: #e3ecfd; border-color: var(--blue); }
 
     .wordle-tiles { display: flex; gap: 8px; }
     .wordle-tiles span {
@@ -254,9 +266,128 @@
       * { animation: none !important; transition: none !important; }
       html { scroll-behavior: auto; }
     }
+
+    /* ───── SECRET TRIGGER ───── */
+    .pp {
+      font: inherit; color: inherit; background: none; border: 0;
+      text-decoration: underline; cursor: pointer; padding: 0;
+    }
+    .pp:hover { color: #fff; }
+    .pp:focus-visible { outline: 3px solid var(--yellow); outline-offset: 3px; }
+
+    /* ───── ALARM SEQUENCE ───── */
+    #alarm {
+      position: fixed; inset: 0; z-index: 9000;
+      display: none; pointer-events: auto; overflow: hidden;
+      background: rgba(255,0,0,0.12);
+      transition: opacity 0.8s;
+    }
+    #alarm.on { display: block; animation: red-wash 1.1s ease-in-out infinite alternate; }
+    #alarm::before, #alarm::after { content: ''; position: absolute; top: 0; bottom: 0; width: 55%; pointer-events: none; }
+    #alarm::before { left: 0;  background: linear-gradient(90deg, rgba(255,20,20,0.75), transparent); animation: flash-a 0.9s steps(1) infinite; }
+    #alarm::after  { right: 0; background: linear-gradient(270deg, rgba(30,80,255,0.75), transparent); animation: flash-b 0.9s steps(1) infinite; }
+    @keyframes flash-a { 0% { opacity: 1; } 50% { opacity: 0.1; } }
+    @keyframes flash-b { 0% { opacity: 0.1; } 50% { opacity: 1; } }
+    @keyframes red-wash { from { background: rgba(255,0,0,0.06); } to { background: rgba(255,0,0,0.28); } }
+
+    #alarm-banner {
+      position: fixed; left: 0; right: 0; top: 38%; z-index: 9050;
+      display: none; pointer-events: none;
+      background: #000; color: #ff2a2a;
+      font: 800 clamp(1rem, 3.4vw, 2rem)/1 'Courier New', monospace;
+      letter-spacing: 3px; text-align: center; padding: 22px 12px;
+      border-top: 14px solid transparent; border-bottom: 14px solid transparent;
+      border-image: repeating-linear-gradient(45deg, #000 0 16px, #ffd400 16px 32px) 14;
+      transform: translateY(-50%);
+    }
+    #alarm-banner.on { display: block; animation: banner-in 0.4s ease-out both, blink 0.9s steps(1) infinite 0.4s; }
+    @keyframes banner-in { from { transform: translateY(-50%) scaleY(0); } to { transform: translateY(-50%) scaleY(1); } }
+    @keyframes blink { 50% { color: #fff; } }
+
+    html.shaking #site { animation: shake 0.12s linear infinite; }
+    @keyframes shake {
+      0%   { transform: translate(0,0); }
+      25%  { transform: translate(-3px, 2px); }
+      50%  { transform: translate(3px, -2px); }
+      75%  { transform: translate(-2px, -3px); }
+      100% { transform: translate(0,0); }
+    }
+
+    .bot {
+      position: fixed; left: 0; z-index: 9100; width: 130px;
+      text-align: center; pointer-events: none; will-change: transform;
+      animation: fly var(--dur, 2.6s) linear forwards;
+    }
+    .bot.rtl { animation-name: fly-rtl; }
+    @keyframes fly     { from { transform: translateX(-200px); } to { transform: translateX(calc(100vw + 200px)); } }
+    @keyframes fly-rtl { from { transform: translateX(calc(100vw + 200px)); } to { transform: translateX(-200px); } }
+    .bot-inner { animation: bob 0.45s ease-in-out infinite alternate, glow 0.6s steps(1) infinite; }
+    @keyframes bob  { from { transform: translateY(-9px) rotate(-4deg); } to { transform: translateY(9px) rotate(4deg); } }
+    @keyframes glow {
+      0%   { filter: drop-shadow(0 0 16px #ff2a2a); }
+      50%  { filter: drop-shadow(0 0 16px #2a6bff); }
+    }
+    .bot-siren { font-size: 1.6rem; line-height: 1; animation: blink-op 0.3s steps(1) infinite; }
+    @keyframes blink-op { 50% { opacity: 0.25; } }
+    .bot-inner { display: flex; flex-direction: column; align-items: center; }
+    .bot-face { width: 96px; height: 72px; animation: panic 0.09s linear infinite; }
+    .bot-face svg { width: 100%; height: 100%; display: block; shape-rendering: crispEdges; overflow: visible; }
+    @keyframes panic { 0% { transform: translate(-2px, 0) rotate(-3deg); } 50% { transform: translate(2px, -1px) rotate(3deg); } 100% { transform: translate(-2px, 0) rotate(-3deg); } }
+    .bot-arm-l, .bot-arm-r { animation: flail 0.18s ease-in-out infinite alternate; }
+    .bot-arm-l { transform-origin: 3px 7.5px; }
+    .bot-arm-r { transform-origin: 21px 7.5px; animation-direction: alternate-reverse; }
+    @keyframes flail { from { transform: rotate(-35deg); } to { transform: rotate(35deg); } }
+    .bot-tag {
+      position: relative; white-space: nowrap; margin-top: 8px;
+      font: 800 0.8rem/1 'Courier New', monospace; letter-spacing: 1px;
+      color: #111; background: #fff; border: 3px solid #111; border-radius: 12px; padding: 6px 10px;
+    }
+    .bot-tag::before {
+      content: ''; position: absolute; left: 50%; top: -10px; margin-left: -6px;
+      border: 6px solid transparent; border-bottom-color: #111; border-top: 0;
+    }
+
+    /* ───── THE BLACK ROOM ───── */
+    #secret {
+      position: fixed; inset: 0; z-index: -1;
+      display: grid; place-items: center; padding: 20px;
+      background: #000;
+      font-family: 'Courier New', Courier, monospace; color: #bdbdbd;
+    }
+    #secret::after {
+      content: ''; position: absolute; inset: 0; pointer-events: none;
+      background: repeating-linear-gradient(0deg, rgba(255,255,255,0.035) 0 1px, transparent 1px 3px);
+    }
+    .secret-card {
+      position: relative; z-index: 1; width: min(94vw, 440px);
+      border: 1px solid #333; background: #050505; padding: 28px 28px 30px;
+      box-shadow: 0 0 60px rgba(255,255,255,0.05);
+      animation: flicker 5s steps(1) infinite;
+    }
+    @keyframes flicker { 0%, 92%, 96%, 100% { opacity: 1; } 93% { opacity: 0.55; } 95% { opacity: 0.8; } }
+    .secret-title {
+      font-size: 2.2rem; font-weight: 700; color: #fff; letter-spacing: 2px; margin-bottom: 18px;
+      text-shadow: 2px 0 #ff2a2a, -2px 0 #2ad4ff;
+      animation: glitch 3.2s steps(1) infinite;
+    }
+    @keyframes glitch {
+      0%, 90%, 100% { text-shadow: 2px 0 #ff2a2a, -2px 0 #2ad4ff; transform: none; }
+      92% { text-shadow: -5px 0 #ff2a2a, 5px 0 #2ad4ff; transform: translateX(3px); }
+      94% { text-shadow: 6px 0 #ff2a2a, -6px 0 #2ad4ff; transform: translateX(-3px); }
+    }
+    .secret-meta { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin-bottom: 26px; font-size: 0.95rem; }
+    .secret-meta dt { color: #6d6d6d; }
+    .secret-meta dd { color: #e8e8e8; }
+    .secret-dl {
+      width: 100%; font: 700 1.1rem 'Courier New', monospace; letter-spacing: 3px;
+      color: #fff; background: transparent; border: 1px solid #fff; padding: 12px 16px; cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .secret-dl:hover, .secret-dl:focus-visible { background: #fff; color: #000; outline: none; }
   </style>
 </head>
 <body>
+<div id="site">
 
   <nav>
     <a class="nav-brand" href="#">🌱 Mausi Studios</a>
@@ -314,6 +445,23 @@
         </div>
       </article>
 
+      <article class="game-card">
+        <div class="game-banner banner-dll" aria-hidden="true">
+          <div class="dll-code">
+            <div><span class="k">class</span> <span class="f">Mystery</span>.dll</div>
+            <div>&nbsp;&nbsp;<span class="k">void</span> <span class="f">Main</span>() {</div>
+            <div>&nbsp;&nbsp;&nbsp;&nbsp;<span class="s">"is this safe?"</span>;</div>
+            <div>&nbsp;&nbsp;<span class="bad">// verdict: ???</span></div>
+          </div>
+        </div>
+        <div class="game-body">
+          <span class="game-tag game-tag-tool">🛠️ Web tool</span>
+          <h3 class="game-title">DLL Decompiler</h3>
+          <p class="game-desc">Drop in a .dll and see its code, plus a review of what it does and whether it looks malicious.</p>
+          <a class="btn btn-blue" href="https://mausistudios.github.io/decompile" target="_blank" rel="noopener noreferrer">Open the Decompiler →</a>
+        </div>
+      </article>
+
     </div>
   </section>
 
@@ -361,7 +509,202 @@
     </div>
   </section>
 
-  <footer>© 2026 Mausi Studios · All rights reserved 🌱</footer>
+  <footer>© 2026 Mausi Studios · All rights reserved 🌱 · <button type="button" class="pp" id="pp">Privacy Policy</button></footer>
+
+</div><!-- /#site -->
+
+  <div id="alarm" aria-hidden="true"></div>
+  <div id="alarm-banner" aria-hidden="true">⚠ UNAUTHORIZED ACCESS DETECTED ⚠</div>
+
+  <div id="secret" role="dialog" aria-label="Secret download" inert>
+    <div class="secret-card">
+      <h2 class="secret-title">Secret</h2>
+      <dl class="secret-meta">
+        <dt>Description</dt><dd>PLACEHOLDER</dd>
+        <dt>Version</dt><dd>PLACEHOLDER</dd>
+        <dt>Size</dt><dd>PLACEHOLDER</dd>
+        <dt>Platform</dt><dd>PLACEHOLDER</dd>
+      </dl>
+      <button type="button" class="secret-dl" id="secret-dl">Download</button>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    var started = false;
+    var SECRET_URL = 'https://mausistudios.github.io/SYSTEMKERNEL';
+    var root = document.documentElement;
+    var site = document.getElementById('site');
+    var alarm = document.getElementById('alarm');
+    var banner = document.getElementById('alarm-banner');
+    var secret = document.getElementById('secret');
+
+    var SCROLL_KEYS = [' ', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'];
+    function stop(e) { e.preventDefault(); }
+    function stopKeys(e) { if (SCROLL_KEYS.indexOf(e.key) !== -1) e.preventDefault(); }
+
+    /* ── siren (Web Audio, no files needed) ── */
+    function siren(seconds) {
+      try {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        var ctx = new AC();
+        var osc = ctx.createOscillator();
+        var filter = ctx.createBiquadFilter();
+        var gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        filter.type = 'lowpass'; filter.frequency.value = 1800;
+        var t = ctx.currentTime;
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.linearRampToValueAtTime(0.07, t + 0.2);
+        gain.gain.setValueAtTime(0.07, t + seconds - 0.8);
+        gain.gain.linearRampToValueAtTime(0.0001, t + seconds);
+        osc.frequency.setValueAtTime(650, t);
+        for (var i = 1; i * 0.55 < seconds; i++) {
+          osc.frequency.linearRampToValueAtTime(i % 2 ? 950 : 650, t + i * 0.55);
+        }
+        osc.connect(filter); filter.connect(gain); gain.connect(ctx.destination);
+        osc.start(t); osc.stop(t + seconds);
+        osc.onended = function () { ctx.close(); };
+      } catch (err) { /* sound is optional */ }
+    }
+
+    /* ── police robots ── */
+    var TAGS = ['AAAAH!', 'OH NO OH NO OH NO', 'HELP!!', "THIS ISN'T SUPPOSED TO HAPPEN!", 'RUN!!!',
+                'WHO DID THIS?!', "WE'RE DOOMED!", "IT'S FALLING APART!", 'CALL BACKUP!!', 'I LEFT THE STOVE ON!',
+                'ABORT! ABORT!', 'SOMEBODY DO SOMETHING!'];
+    var BOT_SVG =
+      '<svg viewBox="0 -3 24 21" xmlns="http://www.w3.org/2000/svg">' +
+        '<rect class="bot-arm-l" x="0" y="6" width="3" height="3" fill="#d97757"/>' +
+        '<rect class="bot-arm-r" x="21" y="6" width="3" height="3" fill="#d97757"/>' +
+        '<rect x="3" y="3" width="18" height="9" fill="#d97757"/>' +
+        '<rect x="7" y="6" width="2" height="3" fill="#1a1a1a"/>' +
+        '<rect x="15" y="6" width="2" height="3" fill="#1a1a1a"/>' +
+        '<rect x="5" y="12" width="2" height="4" fill="#d97757"/>' +
+        '<rect x="9" y="12" width="2" height="4" fill="#d97757"/>' +
+        '<rect x="13" y="12" width="2" height="4" fill="#d97757"/>' +
+        '<rect x="17" y="12" width="2" height="4" fill="#d97757"/>' +
+        '<rect x="5" y="0" width="14" height="3" fill="#1740c4"/>' +
+        '<rect x="3" y="2" width="18" height="1" fill="#0e2a85"/>' +
+        '<rect x="11" y="0.5" width="2" height="1.5" fill="#ffd400"/>' +
+        '<rect x="21.5" y="2" width="1.5" height="2" fill="#5ac8fa"/>' +
+      '</svg>';
+    function spawnBot(rtl) {
+      var bot = document.createElement('div');
+      bot.className = 'bot' + (rtl ? ' rtl' : '');
+      bot.style.top = (8 + Math.random() * 70) + 'vh';
+      bot.style.setProperty('--dur', (2.1 + Math.random() * 1.2).toFixed(2) + 's');
+      bot.style.transform = rtl ? 'translateX(110vw)' : 'translateX(-200px)';
+      bot.setAttribute('aria-hidden', 'true');
+      bot.innerHTML =
+        '<div class="bot-inner"><div class="bot-siren">🚨</div><div class="bot-face">' + BOT_SVG + '</div>' +
+        '<div class="bot-tag">' + TAGS[Math.floor(Math.random() * TAGS.length)] + '</div></div>';
+      document.body.appendChild(bot);
+      setTimeout(function () { bot.remove(); }, 4200);
+    }
+
+    /* ── pieces of the page, in the order they fall ── */
+    function collectPieces() {
+      var groups = [
+        'nav',
+        '.hero .eyebrow', '.hero h1', '.hero .hero-sub', '.hero .hero-actions .btn', '.hero .floaties', '.hero',
+        '.games-section .section-label', '.games-section .section-title', '.games-section .section-intro',
+        '.games-section .game-card', '.games-section',
+        '.about-section .about-avatar', '.about-section h2', '.about-section p', '.about-section .chip', '.about-section',
+        '.news-section .section-label', '.news-section .section-title', '.news-section .section-intro',
+        '.news-section .news-card', '.news-section',
+        'footer'
+      ];
+      var out = [];
+      groups.forEach(function (sel) {
+        document.querySelectorAll(sel).forEach(function (el) { if (out.indexOf(el) === -1) out.push(el); });
+      });
+      return out;
+    }
+
+    function fallApart(done) {
+      // The black room is already sitting behind the page; just let pieces fall past the hero edge.
+      document.querySelector('.hero').style.overflow = 'visible';
+      site.style.pointerEvents = 'none';
+
+      var STAGGER = 520, FALL = 2400;
+      var origins = ['top left', 'top right', 'bottom left', 'bottom right', 'center'];
+      var n = 0;
+
+      collectPieces().forEach(function (el) {
+        var r = el.getBoundingClientRect();
+        if (r.top >= window.innerHeight || r.bottom <= 0) return; // off-screen, hidden at the end
+        var dx = (Math.random() - 0.5) * 220;
+        var rot = (Math.random() - 0.5) * 70;
+        var dist = window.innerHeight - r.top + 120;
+        el.style.transformOrigin = origins[Math.floor(Math.random() * origins.length)];
+        el.animate([
+          { transform: 'none' },
+          { transform: 'translate(2px,1px) rotate(-1.2deg)', offset: 0.10 },
+          { transform: 'translate(-2px,0) rotate(1.2deg)',   offset: 0.20 },
+          { transform: 'translate(2px,1px) rotate(-1.6deg)', offset: 0.30 },
+          { transform: 'translate(1px,2px) rotate(-0.8deg)', offset: 0.40, easing: 'cubic-bezier(.5,0,1,.5)' },
+          { transform: 'translate(' + dx + 'px,' + dist + 'px) rotate(' + rot + 'deg)' }
+        ], { duration: FALL, delay: n * STAGGER, fill: 'forwards' });
+        n++;
+      });
+
+      setTimeout(done, Math.max(0, n - 1) * STAGGER + FALL + 400);
+    }
+
+    function revealSecret() {
+      site.style.display = 'none';
+      root.classList.remove('shaking');
+      alarm.classList.remove('on'); alarm.style.display = 'none';
+      banner.classList.remove('on');
+      root.style.overflow = 'hidden';
+      window.removeEventListener('wheel', stop);
+      window.removeEventListener('touchmove', stop);
+      window.removeEventListener('keydown', stopKeys);
+      window.scrollTo(0, 0);
+
+      secret.removeAttribute('inert');
+      document.getElementById('secret-dl').focus();
+    }
+
+    function start() {
+      if (started) return;
+      started = true;
+
+      // freeze scrolling and clicks while it plays
+      window.addEventListener('wheel', stop, { passive: false });
+      window.addEventListener('touchmove', stop, { passive: false });
+      window.addEventListener('keydown', stopKeys);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      alarm.classList.add('on');
+      banner.classList.add('on');
+      root.classList.add('shaking');
+      siren(15);
+
+      // robots fly by, alternating direction
+      for (var i = 0; i < 18; i++) {
+        (function (k) { setTimeout(function () { spawnBot(k % 2 === 1); }, 300 + k * 650); })(i);
+      }
+      setTimeout(function () { banner.textContent = '⚠ CONTAINMENT FAILED ⚠'; }, 4800);
+
+      // then everything falls apart, one piece at a time
+      setTimeout(function () {
+        banner.classList.remove('on');
+        root.classList.remove('shaking');
+        fallApart(revealSecret);
+      }, 9500);
+    }
+
+    document.getElementById('pp').addEventListener('click', start);
+
+    document.getElementById('secret-dl').addEventListener('click', function () {
+      this.textContent = 'Downloading...';
+      this.disabled = true;
+      setTimeout(function () { window.location.href = SECRET_URL; }, 600);
+    });
+  })();
+  </script>
 
 </body>
 </html>
