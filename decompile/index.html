@@ -1,0 +1,2267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>DLL Decompiler — Mausi Studios</title>
+<meta name="description" content="Drop in a .dll or .exe. See its code (for .NET), a 1–10 malware score, and plain-English notes on what it does. Everything runs in your browser."/>
+<link href="https://fonts.googleapis.com/css2?family=Boogaloo&family=Baloo+2:wght@400;600;800&display=swap" rel="stylesheet"/>
+<style>
+  :root {
+    --yellow: #f5d000; --yellow-dark: #d9b800; --yellow-pale: #fffbe0;
+    --green: #2e8b22; --brown: #5c3010; --brown-light: #7a4a1e; --blue: #2563eb;
+    --white: #fffef5; --red: #d62d20; --orange: #ee8a00;
+    --shadow-hard: 5px 5px 0 var(--brown);
+    --code-bg: #1e1e2e; --code-fg: #cdd6f4;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body { font-family: 'Baloo 2', 'Comic Sans MS', cursive; background: var(--yellow); color: var(--brown); line-height: 1.5; min-height: 100vh; }
+  a { color: inherit; }
+  :focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+  .topbar { background: var(--white); border-bottom: 4px solid var(--brown); padding: 10px 24px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .topbar .brand { font-family: 'Boogaloo', cursive; font-size: 1.5rem; text-decoration: none; }
+  .topbar .back { font-weight: 800; text-decoration: none; border: 3px solid var(--brown); border-radius: 20px; padding: 2px 16px; background: var(--yellow); box-shadow: 3px 3px 0 var(--brown); }
+  .topbar .back:hover { transform: translate(-1px,-1px); box-shadow: 4px 4px 0 var(--brown); }
+
+  main { max-width: 1040px; margin: 0 auto; padding: 36px 20px 70px; }
+  .hero { text-align: center; margin-bottom: 26px; }
+  .hero h1 { font-family: 'Boogaloo', cursive; font-weight: 400; font-size: clamp(2.4rem, 7vw, 4rem); line-height: 1.05; text-shadow: 3px 3px 0 var(--yellow-dark); }
+  .hero p { font-size: 1.15rem; max-width: 640px; margin: 10px auto 0; }
+
+  .drop {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center;
+    background: var(--white); border: 4px dashed var(--brown); border-radius: 24px; box-shadow: var(--shadow-hard);
+    padding: 38px 20px; cursor: pointer; transition: transform .15s, background .15s;
+  }
+  .drop:hover, .drop.over { background: var(--yellow-pale); transform: translateY(-2px); }
+  .drop.over { border-style: solid; }
+  .drop .big { font-family: 'Boogaloo', cursive; font-size: 1.9rem; }
+  .drop .small { font-size: .95rem; color: var(--brown-light); }
+  .drop .icon { font-size: 2.6rem; line-height: 1; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; font-family: 'Boogaloo', cursive; font-size: 1.15rem; color: var(--brown); background: var(--white); border: 4px solid var(--brown); border-radius: 30px; padding: 5px 20px; box-shadow: 4px 4px 0 var(--brown); cursor: pointer; text-decoration: none; }
+  .btn:hover { transform: translate(-1px,-1px); box-shadow: 5px 5px 0 var(--brown); }
+  .btn.blue { background: var(--blue); color: #fff; }
+  .btn.small { font-size: 1rem; padding: 2px 14px; border-width: 3px; box-shadow: 3px 3px 0 var(--brown); }
+
+  .card { background: var(--white); border: 4px solid var(--brown); border-radius: 24px; box-shadow: var(--shadow-hard); padding: 22px 24px; margin-top: 26px; }
+  .card h2 { font-family: 'Boogaloo', cursive; font-weight: 400; font-size: 1.8rem; line-height: 1.1; margin-bottom: 4px; }
+  .card .sub { color: var(--brown-light); margin-bottom: 12px; font-size: .95rem; }
+  [hidden] { display: none !important; }
+
+  /* detection steps */
+  .steps { list-style: none; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .steps li { display: flex; gap: 12px; align-items: flex-start; animation: pop .25s ease-out both; }
+  @keyframes pop { from { opacity: 0; transform: translateX(-8px); } }
+  .steps .mark { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--brown); display: grid; place-items: center; font-weight: 800; font-size: .85rem; background: #c6f0bf; }
+  .steps .mark.no { background: #f3d9d4; }
+  .steps .mark.wait { background: var(--yellow); animation: spin 1s linear infinite; border-top-color: transparent; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .steps b { font-weight: 800; }
+  .steps .detail { color: var(--brown-light); font-size: .92rem; }
+
+  /* verdict */
+  .verdict { display: grid; grid-template-columns: auto 1fr; gap: 22px; align-items: center; }
+  @media (max-width: 640px) { .verdict { grid-template-columns: 1fr; text-align: center; } }
+  .score { width: 150px; height: 150px; border: 5px solid var(--brown); border-radius: 50%; display: grid; place-items: center; box-shadow: 4px 4px 0 var(--brown); font-family: 'Boogaloo', cursive; margin: 0 auto; }
+  .score span { font-size: 4.2rem; line-height: 1; }
+  .score small { display: block; font-size: 1.1rem; margin-top: -8px; opacity: .8; }
+  .tone-clean { background: #8be07e; } .tone-low { background: #c6e65a; } .tone-mid { background: #ffd84a; }
+  .tone-high { background: #ffab3d; } .tone-bad { background: #ff6a5a; color: #3a0a05; }
+  .verdict h2 { font-size: 2.2rem; }
+  .meter { display: flex; gap: 4px; margin: 10px 0; }
+  .meter i { flex: 1; height: 14px; border: 2px solid var(--brown); border-radius: 5px; background: #eee; }
+  .meter i.on.g { background: #4cb83e; } .meter i.on.y { background: #f5d000; } .meter i.on.o { background: #ee8a00; } .meter i.on.r { background: #d62d20; }
+  .verdict p { font-size: 1.05rem; }
+  .fileinfo { display: grid; grid-template-columns: max-content 1fr; gap: 3px 16px; margin-top: 14px; font-size: .95rem; }
+  .fileinfo dt { font-weight: 800; }
+  .fileinfo dd { word-break: break-all; }
+  .mono { font-family: 'Courier New', Consolas, monospace; font-size: .85rem; }
+
+  /* findings */
+  .group-title { font-family: 'Boogaloo', cursive; font-size: 1.3rem; margin: 16px 0 8px; }
+  .finding { border: 3px solid var(--brown); border-radius: 16px; padding: 12px 16px; margin-bottom: 10px; background: #fff; }
+  .finding header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .finding h3 { font-size: 1.1rem; font-weight: 800; line-height: 1.25; }
+  .chip { font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; border: 2px solid var(--brown); border-radius: 999px; padding: 0 10px; }
+  .chip.high { background: #ff6a5a; } .chip.medium { background: #ffab3d; } .chip.low { background: #ffe57a; } .chip.info { background: #d8e6ff; }
+  .finding .cat { margin-left: auto; font-size: .8rem; color: var(--brown-light); }
+  .finding p { margin-top: 6px; }
+  .ev { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .ev code { font-family: 'Courier New', Consolas, monospace; font-size: .8rem; background: #f3ecd0; border: 1px solid #d8c98a; border-radius: 6px; padding: 1px 7px; word-break: break-all; }
+  .finding.info { background: #fafaf0; border-width: 2px; }
+
+  /* source viewer */
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  .tab { font-family: 'Boogaloo', cursive; font-size: 1.05rem; background: var(--white); border: 3px solid var(--brown); border-radius: 20px; padding: 1px 16px; cursor: pointer; color: var(--brown); }
+  .tab[aria-selected="true"] { background: var(--brown); color: var(--yellow); }
+  .viewer { display: grid; grid-template-columns: 270px 1fr; gap: 12px; }
+  @media (max-width: 760px) { .viewer { grid-template-columns: 1fr; } }
+  .typelist { border: 3px solid var(--brown); border-radius: 14px; background: #fff; display: flex; flex-direction: column; max-height: 560px; min-height: 120px; overflow: hidden; }
+  .typelist input, .filter input { font: inherit; border: 0; border-bottom: 3px solid var(--brown); padding: 6px 10px; background: var(--yellow-pale); width: 100%; color: var(--brown); }
+  .typelist ul { list-style: none; overflow: auto; flex: 1; }
+  .typelist li button { display: block; width: 100%; text-align: left; font: inherit; font-size: .85rem; background: none; border: 0; border-bottom: 1px solid #eee; padding: 4px 10px; cursor: pointer; color: var(--brown); word-break: break-all; }
+  .typelist li button:hover { background: var(--yellow-pale); }
+  .typelist li button[aria-current="true"] { background: var(--yellow); font-weight: 800; }
+  .typelist li small { display: block; color: var(--brown-light); font-size: .72rem; }
+  pre.code { background: var(--code-bg); color: var(--code-fg); border: 3px solid var(--brown); border-radius: 14px; padding: 14px 16px; overflow: auto; max-height: 560px; font-family: 'Courier New', Consolas, monospace; font-size: .82rem; line-height: 1.5; tab-size: 4; }
+  .code .c { color: #7f849c; } .code .s { color: #a6e3a1; } .code .k { color: #cba6f7; } .code .n { color: #fab387; } .code .l { color: #f9e2af; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+  .toolbar .note { font-size: .88rem; color: var(--brown-light); flex: 1; min-width: 200px; }
+  .notice { background: var(--yellow-pale); border: 3px solid var(--brown); border-radius: 14px; padding: 10px 14px; margin-bottom: 10px; font-size: .95rem; }
+  .listbox { border: 3px solid var(--brown); border-radius: 14px; overflow: hidden; background: #fff; }
+  .listbox .rows { max-height: 460px; overflow: auto; font-family: 'Courier New', Consolas, monospace; font-size: .8rem; }
+  .listbox .rows div { padding: 2px 12px; border-bottom: 1px solid #eee; word-break: break-all; white-space: pre-wrap; }
+  .listbox .rows div:nth-child(odd) { background: #fcfaf0; }
+  .filter input { border-radius: 0; }
+  table.sec { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  table.sec th, table.sec td { border: 2px solid var(--brown); padding: 4px 10px; text-align: left; }
+  table.sec th { background: var(--yellow); }
+  .err { color: var(--red); font-weight: 800; }
+
+  .fineprint { margin-top: 30px; font-size: .9rem; color: var(--brown); background: rgba(255,254,245,.55); border: 3px dashed var(--brown); border-radius: 18px; padding: 14px 18px; }
+  .fineprint p + p { margin-top: 6px; }
+  footer { text-align: center; padding: 18px; font-size: .9rem; background: var(--brown); color: var(--yellow); }
+  footer a { color: #fff; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="https://mausistudios.github.io/">🐭 Mausi Studios</a>
+  <a class="back" href="https://mausistudios.github.io/">← Back to the games</a>
+</div>
+
+<main>
+  <section class="hero">
+    <h1>DLL Decompiler</h1>
+    <p>Drop in a <b>.dll</b> or <b>.exe</b>. We figure out what kind it is, show the code when we can, give it a <b>1–10 danger score</b>, and explain in plain English what it does.</p>
+  </section>
+
+  <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose a file to analyse">
+    <div class="icon" aria-hidden="true">📦</div>
+    <div class="big">Drop a file here</div>
+    <div class="small">or click to choose · .dll .exe .sys .ocx .scr · up to 80 MB</div>
+    <div class="small">🔒 Your file never leaves this page. Everything is analysed in your browser.</div>
+    <input type="file" id="file" hidden accept=".dll,.exe,.sys,.ocx,.scr,.cpl,.drv,.efi,.mui,application/octet-stream"/>
+  </div>
+
+  <section class="card" id="stepsCard" hidden aria-live="polite">
+    <h2>Working it out…</h2>
+    <p class="sub" id="fileLine"></p>
+    <ul class="steps" id="steps"></ul>
+  </section>
+
+  <div id="results" hidden>
+    <section class="card" id="verdictCard"></section>
+    <section class="card" id="findingsCard"></section>
+    <section class="card" id="sourceCard"></section>
+  </div>
+
+  <div class="fineprint">
+    <p><b>How to read this:</b> this is a <i>static</i> check. It reads the file without running it and looks for the same behaviours malware is known for. A low score does not prove a file is safe (new or well-hidden malware can slip past), and a high score can be a false alarm (security tools, game trainers and installers legitimately do scary-looking things). When in doubt, never run it and get a second opinion from a service like VirusTotal.</p>
+    <p><b>About the code view:</b> .NET files are turned back into C#-style code from their IL, so names and structure are real, but it is an approximation (loops appear as <code>goto</code>s, and obfuscated files look scrambled). Native C/C++ code is compiled to machine instructions and cannot be turned back into source here.</p>
+  </div>
+</main>
+
+<footer>Made by <a href="https://mausistudios.github.io/">Mausi Studios</a> · analysis runs 100% in your browser</footer>
+
+<script>
+/* ───────────────────────── Mausi DLL Decompiler: PE / byte helpers ───────────────────────── */
+'use strict';
+
+const LATIN1 = new TextDecoder('latin1');
+const UTF8 = new TextDecoder('utf-8');
+const UTF16 = new TextDecoder('utf-16le');
+
+function hex(n, w) { return n.toString(16).toUpperCase().padStart(w || 0, '0'); }
+function clip(s, n) { return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+
+class Reader {
+  constructor(bytes) {
+    this.b = bytes;
+    this.dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  }
+  u8(o) { return this.b[o]; }
+  u16(o) { return this.dv.getUint16(o, true); }
+  u32(o) { return this.dv.getUint32(o, true); }
+  i8(o) { return this.dv.getInt8(o); }
+  i32(o) { return this.dv.getInt32(o, true); }
+  i64(o) { return this.dv.getBigInt64(o, true); }
+  f32(o) { return this.dv.getFloat32(o, true); }
+  f64(o) { return this.dv.getFloat64(o, true); }
+  cstr(o, max) {
+    max = max || 512;
+    let e = o;
+    while (e < this.b.length && e - o < max && this.b[e] !== 0) e++;
+    return LATIN1.decode(this.b.subarray(o, e));
+  }
+}
+
+function entropy(b, start, end) {
+  end = Math.min(end, b.length);
+  const n = end - start;
+  if (n <= 0) return 0;
+  const counts = new Uint32Array(256);
+  for (let i = start; i < end; i++) counts[b[i]]++;
+  let h = 0;
+  for (let i = 0; i < 256; i++) {
+    if (counts[i]) { const p = counts[i] / n; h -= p * Math.log2(p); }
+  }
+  return h;
+}
+
+/* Pull printable ASCII and UTF-16LE strings out of any binary. */
+function extractStrings(b, minLen, cap) {
+  minLen = minLen || 5;
+  cap = cap || 30000;
+  const seen = new Set();
+  const out = [];
+  const push = (s) => {
+    if (s.length > 400) s = s.slice(0, 400);
+    if (!seen.has(s) && out.length < cap) { seen.add(s); out.push(s); }
+  };
+  let start = -1;
+  for (let i = 0; i < b.length; i++) {
+    const c = b[i];
+    if ((c >= 0x20 && c < 0x7f) || c === 9) { if (start < 0) start = i; }
+    else {
+      if (start >= 0 && i - start >= minLen) push(LATIN1.decode(b.subarray(start, i)));
+      start = -1;
+    }
+  }
+  if (start >= 0 && b.length - start >= minLen) push(LATIN1.decode(b.subarray(start)));
+
+  for (let i = 0; i < b.length - 1;) {
+    const c = b[i];
+    if (c >= 0x20 && c < 0x7f && b[i + 1] === 0) {
+      let j = i;
+      while (j < b.length - 1 && b[j] >= 0x20 && b[j] < 0x7f && b[j + 1] === 0) j += 2;
+      if ((j - i) / 2 >= minLen) push(UTF16.decode(b.subarray(i, j)));
+      i = j;
+    } else i++;
+  }
+  return out;
+}
+
+const MACHINES = {
+  0x014c: 'x86 (32-bit)', 0x8664: 'x64 (64-bit)', 0x01c0: 'ARM', 0xaa64: 'ARM64',
+  0x01c4: 'ARM Thumb-2', 0x0200: 'Itanium', 0x5064: 'RISC-V 64'
+};
+const SUBSYSTEMS = {
+  1: 'Native (driver)', 2: 'Windows GUI', 3: 'Windows console', 5: 'OS/2 console',
+  7: 'POSIX console', 9: 'Windows CE', 10: 'EFI application', 11: 'EFI boot driver',
+  12: 'EFI runtime driver', 14: 'Xbox', 16: 'Windows boot app'
+};
+
+function parsePE(b) {
+  const r = new Reader(b);
+  if (b.length < 0x100 || r.u16(0) !== 0x5A4D) return null;
+  const pe = r.u32(0x3C);
+  if (pe + 24 > b.length || r.u32(pe) !== 0x00004550) return null;
+
+  const machine = r.u16(pe + 4);
+  const nsec = r.u16(pe + 6);
+  const timestamp = r.u32(pe + 8);
+  const optSize = r.u16(pe + 20);
+  const chars = r.u16(pe + 22);
+  const opt = pe + 24;
+  const magic = r.u16(opt);
+  const is64 = magic === 0x20b;
+  if (magic !== 0x10b && !is64) return null;
+
+  const info = {
+    r, b, machine, timestamp, chars, is64,
+    isDll: !!(chars & 0x2000),
+    entryRva: r.u32(opt + 16),
+    imageBase: is64 ? Number(r.i64(opt + 24)) : r.u32(opt + 28),
+    sizeOfImage: r.u32(opt + 56),
+    subsystem: r.u16(opt + 68),
+    dllChars: r.u16(opt + 70),
+    sections: [], dirs: []
+  };
+  const nDirs = Math.min(16, r.u32(opt + (is64 ? 108 : 92)));
+  const ddBase = opt + (is64 ? 112 : 96);
+  for (let i = 0; i < 16; i++) {
+    info.dirs.push(i < nDirs && ddBase + i * 8 + 8 <= b.length
+      ? { rva: r.u32(ddBase + i * 8), size: r.u32(ddBase + i * 8 + 4) } : { rva: 0, size: 0 });
+  }
+  const secBase = opt + optSize;
+  for (let i = 0; i < Math.min(nsec, 96); i++) {
+    const o = secBase + i * 40;
+    if (o + 40 > b.length) break;
+    info.sections.push({
+      name: r.cstr(o, 8), vsize: r.u32(o + 8), va: r.u32(o + 12),
+      rawSize: r.u32(o + 16), rawPtr: r.u32(o + 20), flags: r.u32(o + 36)
+    });
+  }
+  const firstVa = info.sections.length ? Math.min.apply(null, info.sections.map(s => s.va)) : 0x1000;
+  info.rvaToOff = function (rva) {
+    if (!rva) return -1;
+    for (const s of info.sections) {
+      const span = Math.max(s.vsize, s.rawSize);
+      if (rva >= s.va && rva < s.va + span) {
+        const off = s.rawPtr + (rva - s.va);
+        return off < b.length ? off : -1;
+      }
+    }
+    return rva < firstVa && rva < b.length ? rva : -1;
+  };
+  info.lastSectionEnd = info.sections.reduce((m, s) => Math.max(m, s.rawPtr + s.rawSize), 0);
+  return info;
+}
+
+/* ordinal-imports and name-imports, regular + delay-load */
+function parseImports(pe) {
+  const { r, b } = pe;
+  const out = [];
+  const walk = (descOff, stride, nameOff, thunkOff, delay) => {
+    for (let n = 0; n < 600; n++) {
+      const o = descOff + n * stride;
+      if (o + stride > b.length) break;
+      const nameRva = r.u32(o + nameOff);
+      const thunkRva = r.u32(o + thunkOff) || r.u32(o + (delay ? 12 : 16));
+      if (!nameRva && !thunkRva) break;
+      const no = pe.rvaToOff(nameRva);
+      if (no < 0) continue;
+      const dll = r.cstr(no, 128);
+      let t = pe.rvaToOff(thunkRva);
+      if (t < 0) continue;
+      const step = pe.is64 ? 8 : 4;
+      for (let j = 0; j < 20000 && t + step <= b.length; j++, t += step) {
+        const lo = r.u32(t);
+        const hi = pe.is64 ? r.u32(t + 4) : 0;
+        if (!lo && !hi) break;
+        const isOrd = pe.is64 ? (hi & 0x80000000) : (lo & 0x80000000);
+        if (isOrd) { out.push({ dll, name: '#' + (lo & 0xFFFF), delay }); continue; }
+        const fo = pe.rvaToOff(lo & 0x7FFFFFFF);
+        if (fo < 0) continue;
+        out.push({ dll, name: r.cstr(fo + 2, 256), delay });
+      }
+    }
+  };
+  try {
+    const d = pe.dirs[1];
+    const o = pe.rvaToOff(d.rva);
+    if (o >= 0) walk(o, 20, 12, 0, false);
+  } catch (e) { /* damaged import table */ }
+  try {
+    const d = pe.dirs[13];
+    const o = pe.rvaToOff(d.rva);
+    if (o >= 0 && (r.u32(o) & 1)) walk(o, 32, 4, 16, true);
+  } catch (e) { }
+  return out;
+}
+
+function parseExports(pe) {
+  const { r, b } = pe;
+  const out = [];
+  try {
+    const d = pe.dirs[0];
+    const o = pe.rvaToOff(d.rva);
+    if (o < 0) return out;
+    const nNames = Math.min(r.u32(o + 24), 30000);
+    const aFunc = pe.rvaToOff(r.u32(o + 28));
+    const aNames = pe.rvaToOff(r.u32(o + 32));
+    const aOrd = pe.rvaToOff(r.u32(o + 36));
+    const base = r.u32(o + 16);
+    if (aFunc < 0 || aNames < 0 || aOrd < 0) return out;
+    for (let i = 0; i < nNames; i++) {
+      const no = pe.rvaToOff(r.u32(aNames + i * 4));
+      if (no < 0) continue;
+      const ord = r.u16(aOrd + i * 2);
+      const frva = r.u32(aFunc + ord * 4);
+      const forwarded = frva >= d.rva && frva < d.rva + d.size;
+      out.push({
+        name: r.cstr(no, 256), ordinal: base + ord, rva: frva,
+        forward: forwarded ? r.cstr(pe.rvaToOff(frva), 256) : null
+      });
+    }
+  } catch (e) { }
+  return out;
+}
+
+function sectionInfo(pe) {
+  return pe.sections.map(s => {
+    const end = s.rawPtr + s.rawSize;
+    return {
+      name: s.name, va: s.va, vsize: s.vsize, rawSize: s.rawSize,
+      exec: !!(s.flags & 0x20000000), write: !!(s.flags & 0x80000000), read: !!(s.flags & 0x40000000),
+      code: !!(s.flags & 0x20),
+      entropy: s.rawSize > 0 && s.rawPtr < pe.b.length ? entropy(pe.b, s.rawPtr, end) : 0
+    };
+  });
+}
+/* ───────────────────────── .NET: metadata, IL disassembly, pseudo-C# ───────────────────────── */
+
+const OPS = {};
+(function () {
+  const t = '00 nop;01 break;02 ldarg.0;03 ldarg.1;04 ldarg.2;05 ldarg.3;06 ldloc.0;07 ldloc.1;08 ldloc.2;09 ldloc.3;' +
+    '0A stloc.0;0B stloc.1;0C stloc.2;0D stloc.3;0E ldarg.s:sv;0F ldarga.s:sv;10 starg.s:sv;11 ldloc.s:sv;12 ldloca.s:sv;' +
+    '13 stloc.s:sv;14 ldnull;15 ldc.i4.m1;16 ldc.i4.0;17 ldc.i4.1;18 ldc.i4.2;19 ldc.i4.3;1A ldc.i4.4;1B ldc.i4.5;1C ldc.i4.6;' +
+    '1D ldc.i4.7;1E ldc.i4.8;1F ldc.i4.s:b;20 ldc.i4:i;21 ldc.i8:l;22 ldc.r4:f;23 ldc.r8:d;25 dup;26 pop;27 jmp:T;28 call:T;' +
+    '29 calli:T;2A ret;2B br.s:sb;2C brfalse.s:sb;2D brtrue.s:sb;2E beq.s:sb;2F bge.s:sb;30 bgt.s:sb;31 ble.s:sb;32 blt.s:sb;' +
+    '33 bne.un.s:sb;34 bge.un.s:sb;35 bgt.un.s:sb;36 ble.un.s:sb;37 blt.un.s:sb;38 br:ib;39 brfalse:ib;3A brtrue:ib;3B beq:ib;' +
+    '3C bge:ib;3D bgt:ib;3E ble:ib;3F blt:ib;40 bne.un:ib;41 bge.un:ib;42 bgt.un:ib;43 ble.un:ib;44 blt.un:ib;45 switch:S;' +
+    '46 ldind.i1;47 ldind.u1;48 ldind.i2;49 ldind.u2;4A ldind.i4;4B ldind.u4;4C ldind.i8;4D ldind.i;4E ldind.r4;4F ldind.r8;' +
+    '50 ldind.ref;51 stind.ref;52 stind.i1;53 stind.i2;54 stind.i4;55 stind.i8;56 stind.r4;57 stind.r8;58 add;59 sub;5A mul;' +
+    '5B div;5C div.un;5D rem;5E rem.un;5F and;60 or;61 xor;62 shl;63 shr;64 shr.un;65 neg;66 not;67 conv.i1;68 conv.i2;' +
+    '69 conv.i4;6A conv.i8;6B conv.r4;6C conv.r8;6D conv.u4;6E conv.u8;6F callvirt:T;70 cpobj:T;71 ldobj:T;72 ldstr:T;' +
+    '73 newobj:T;74 castclass:T;75 isinst:T;76 conv.r.un;79 unbox:T;7A throw;7B ldfld:T;7C ldflda:T;7D stfld:T;7E ldsfld:T;' +
+    '7F ldsflda:T;80 stsfld:T;81 stobj:T;82 conv.ovf.i1.un;83 conv.ovf.i2.un;84 conv.ovf.i4.un;85 conv.ovf.i8.un;' +
+    '86 conv.ovf.u1.un;87 conv.ovf.u2.un;88 conv.ovf.u4.un;89 conv.ovf.u8.un;8A conv.ovf.i.un;8B conv.ovf.u.un;8C box:T;' +
+    '8D newarr:T;8E ldlen;8F ldelema:T;90 ldelem.i1;91 ldelem.u1;92 ldelem.i2;93 ldelem.u2;94 ldelem.i4;95 ldelem.u4;' +
+    '96 ldelem.i8;97 ldelem.i;98 ldelem.r4;99 ldelem.r8;9A ldelem.ref;9B stelem.i;9C stelem.i1;9D stelem.i2;9E stelem.i4;' +
+    '9F stelem.i8;A0 stelem.r4;A1 stelem.r8;A2 stelem.ref;A3 ldelem:T;A4 stelem:T;A5 unbox.any:T;B3 conv.ovf.i1;' +
+    'B4 conv.ovf.u1;B5 conv.ovf.i2;B6 conv.ovf.u2;B7 conv.ovf.i4;B8 conv.ovf.u4;B9 conv.ovf.i8;BA conv.ovf.u8;' +
+    'C2 refanyval:T;C3 ckfinite;C6 mkrefany:T;D0 ldtoken:T;D1 conv.u2;D2 conv.u1;D3 conv.i;D4 conv.ovf.i;D5 conv.ovf.u;' +
+    'D6 add.ovf;D7 add.ovf.un;D8 mul.ovf;D9 mul.ovf.un;DA sub.ovf;DB sub.ovf.un;DC endfinally;DD leave:ib;DE leave.s:sb;' +
+    'DF stind.i;E0 conv.u;FE00 arglist;FE01 ceq;FE02 cgt;FE03 cgt.un;FE04 clt;FE05 clt.un;FE06 ldftn:T;FE07 ldvirtftn:T;' +
+    'FE09 ldarg:v;FE0A ldarga:v;FE0B starg:v;FE0C ldloc:v;FE0D ldloca:v;FE0E stloc:v;FE0F localloc;FE11 endfilter;' +
+    'FE12 unaligned.:b;FE13 volatile.;FE14 tail.;FE15 initobj:T;FE16 constrained.:T;FE17 cpblk;FE18 initblk;FE1A rethrow;' +
+    'FE1C sizeof:T;FE1D refanytype;FE1E readonly.';
+  t.split(';').forEach(function (e) {
+    const sp = e.indexOf(' ');
+    const code = parseInt(e.slice(0, sp), 16);
+    const rest = e.slice(sp + 1).split(':');
+    OPS[code] = { n: rest[0], k: rest[1] || '' };
+  });
+})();
+
+/* ── table schema (ECMA-335 II.22) ── */
+const CODED = {
+  TypeDefOrRef: { bits: 2, t: [2, 1, 27] }, HasConstant: { bits: 2, t: [4, 8, 23] },
+  HasCustomAttribute: { bits: 5, t: [6, 4, 1, 2, 8, 9, 10, 0, 14, 23, 20, 17, 26, 27, 32, 35, 38, 39, 40, 42, 44, 43] },
+  HasFieldMarshal: { bits: 1, t: [4, 8] }, HasDeclSecurity: { bits: 2, t: [2, 6, 32] },
+  MemberRefParent: { bits: 3, t: [2, 1, 26, 6, 27] }, HasSemantics: { bits: 1, t: [20, 23] },
+  MethodDefOrRef: { bits: 1, t: [6, 10] }, MemberForwarded: { bits: 1, t: [4, 6] },
+  Implementation: { bits: 2, t: [38, 35, 39] }, CustomAttributeType: { bits: 3, t: [0, 0, 6, 10, 0] },
+  ResScope: { bits: 2, t: [0, 26, 35, 1] }, TypeOrMethodDef: { bits: 1, t: [2, 6] }
+};
+const SCHEMA = {
+  0: [2, 'S', 'G', 'G', 'G'], 1: ['C:ResScope', 'S', 'S'], 2: [4, 'S', 'S', 'C:TypeDefOrRef', 'T:4', 'T:6'],
+  3: ['T:4'], 4: [2, 'S', 'B'], 5: ['T:6'], 6: [4, 2, 2, 'S', 'B', 'T:8'], 7: ['T:8'], 8: [2, 2, 'S'],
+  9: ['T:2', 'C:TypeDefOrRef'], 10: ['C:MemberRefParent', 'S', 'B'], 11: [2, 'C:HasConstant', 'B'],
+  12: ['C:HasCustomAttribute', 'C:CustomAttributeType', 'B'], 13: ['C:HasFieldMarshal', 'B'],
+  14: [2, 'C:HasDeclSecurity', 'B'], 15: [2, 4, 'T:2'], 16: [4, 'T:4'], 17: ['B'], 18: ['T:2', 'T:20'],
+  19: ['T:20'], 20: [2, 'S', 'C:TypeDefOrRef'], 21: ['T:2', 'T:23'], 22: ['T:23'], 23: [2, 'S', 'B'],
+  24: [2, 'T:6', 'C:HasSemantics'], 25: ['T:2', 'C:MethodDefOrRef', 'C:MethodDefOrRef'], 26: ['S'], 27: ['B'],
+  28: [2, 'C:MemberForwarded', 'S', 'T:26'], 29: [4, 'T:4'], 30: [4, 4], 31: [4], 32: [4, 2, 2, 2, 2, 4, 'B', 'S', 'S'],
+  33: [4], 34: [4, 4, 4], 35: [2, 2, 2, 2, 4, 'B', 'S', 'S', 'B'], 36: [4, 'T:35'], 37: [4, 4, 4, 'T:35'],
+  38: [4, 'S', 'B'], 39: [4, 4, 'S', 'S', 'C:Implementation'], 40: [4, 4, 'S', 'C:Implementation'],
+  41: ['T:2', 'T:2'], 42: [2, 2, 'C:TypeOrMethodDef', 'S'], 43: ['C:MethodDefOrRef', 'B'], 44: ['T:42', 'C:TypeDefOrRef']
+};
+
+const ALIAS = {
+  'System.String': 'string', 'System.Object': 'object', 'System.Int32': 'int', 'System.Boolean': 'bool',
+  'System.Void': 'void', 'System.Int64': 'long', 'System.Byte': 'byte', 'System.Double': 'double',
+  'System.Single': 'float', 'System.UInt32': 'uint', 'System.Int16': 'short', 'System.UInt16': 'ushort',
+  'System.UInt64': 'ulong', 'System.SByte': 'sbyte', 'System.Char': 'char', 'System.Decimal': 'decimal'
+};
+function alias(n) { n = n.replace(/`\d+/g, ''); return ALIAS[n] || n; }
+
+function csString(s) {
+  let o = '';
+  const lim = Math.min(s.length, 300);
+  for (let i = 0; i < lim; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 34) o += '\\"'; else if (c === 92) o += '\\\\';
+    else if (c === 10) o += '\\n'; else if (c === 13) o += '\\r'; else if (c === 9) o += '\\t';
+    else if (c < 32 || c > 126) o += '\\u' + hex(c, 4);
+    else o += s[i];
+  }
+  return '"' + o + (s.length > lim ? '…' : '') + '"';
+}
+
+function unparen(s) {
+  if (s.length < 2 || s[0] !== '(' || s[s.length - 1] !== ')') return s;
+  let d = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '(') d++;
+    else if (s[i] === ')') { d--; if (d === 0 && i < s.length - 1) return s; }
+  }
+  return s.slice(1, -1);
+}
+
+function parseDotNet(pe) {
+  const { r, b } = pe;
+  const clr = pe.dirs[14];
+  if (!clr || !clr.rva) return null;
+  const co = pe.rvaToOff(clr.rva);
+  if (co < 0 || co + 72 > b.length) return null;
+  const clrFlags = r.u32(co + 16);
+  const entryToken = r.u32(co + 20);
+  const resRva = r.u32(co + 24), resSize = r.u32(co + 28);
+  const mo = pe.rvaToOff(r.u32(co + 8));
+  if (mo < 0 || r.u32(mo) !== 0x424A5342) return null;
+
+  const verLen = r.u32(mo + 12);
+  const runtimeVersion = r.cstr(mo + 16, verLen);
+  let p = mo + 16 + verLen + 2;
+  const nStreams = r.u16(p); p += 2;
+  const streams = {};
+  for (let i = 0; i < nStreams && p < b.length; i++) {
+    const off = r.u32(p), size = r.u32(p + 4); p += 8;
+    const name = r.cstr(p, 32);
+    p += Math.ceil((name.length + 1) / 4) * 4;
+    streams[name] = { off: mo + off, size };
+  }
+  const ts = streams['#~'] || streams['#-'];
+  if (!ts) return null;
+
+  /* heaps */
+  const strBase = streams['#Strings'] ? streams['#Strings'].off : 0;
+  const usBase = streams['#US'] ? streams['#US'].off : 0;
+  const blobBase = streams['#Blob'] ? streams['#Blob'].off : 0;
+  const strCache = new Map();
+  function str(i) {
+    if (!i) return '';
+    let v = strCache.get(i);
+    if (v !== undefined) return v;
+    let s = strBase + i, e = s;
+    while (e < b.length && b[e] !== 0 && e - s < 1024) e++;
+    v = UTF8.decode(b.subarray(s, e));
+    strCache.set(i, v);
+    return v;
+  }
+  function comp(o) {
+    const x = b[o];
+    if ((x & 0x80) === 0) return [x, 1];
+    if ((x & 0xC0) === 0x80) return [((x & 0x3F) << 8) | b[o + 1], 2];
+    return [((x & 0x1F) << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3], 4];
+  }
+  function blob(i) {
+    if (!i || !blobBase) return null;
+    const [len, n] = comp(blobBase + i);
+    return { off: blobBase + i + n, len };
+  }
+  function userString(i) {
+    if (!usBase) return '';
+    const [len, n] = comp(usBase + i);
+    if (len < 1) return '';
+    return UTF16.decode(b.subarray(usBase + i + n, usBase + i + n + len - 1));
+  }
+
+  /* table layout */
+  const heapSizes = r.u8(ts.off + 6);
+  const validLo = r.u32(ts.off + 8), validHi = r.u32(ts.off + 12);
+  let tp = ts.off + 24;
+  const rows = new Array(64).fill(0);
+  for (let i = 0; i < 64; i++) {
+    const has = i < 32 ? (validLo >>> i) & 1 : (validHi >>> (i - 32)) & 1;
+    if (has) { rows[i] = r.u32(tp); tp += 4; }
+  }
+  if (heapSizes & 0x40) tp += 4;
+  const sizeS = heapSizes & 1 ? 4 : 2, sizeG = heapSizes & 2 ? 4 : 2, sizeB = heapSizes & 4 ? 4 : 2;
+  function codedSize(name) {
+    const c = CODED[name];
+    let max = 0;
+    c.t.forEach(function (t) { if (t !== undefined && rows[t] > max) max = rows[t]; });
+    return max >= (1 << (16 - c.bits)) ? 4 : 2;
+  }
+  const colSize = {}, colOff = {}, rowSize = {}, tableOff = {};
+  for (let t = 0; t <= 44; t++) {
+    const sch = SCHEMA[t];
+    colSize[t] = []; colOff[t] = [];
+    let sum = 0;
+    sch.forEach(function (c) {
+      let sz;
+      if (typeof c === 'number') sz = c;
+      else if (c === 'S') sz = sizeS; else if (c === 'G') sz = sizeG; else if (c === 'B') sz = sizeB;
+      else if (c[0] === 'T') sz = rows[parseInt(c.slice(2), 10)] > 65535 ? 4 : 2;
+      else sz = codedSize(c.slice(2));
+      colOff[t].push(sum); colSize[t].push(sz); sum += sz;
+    });
+    rowSize[t] = sum;
+    tableOff[t] = tp;
+    tp += rows[t] * sum;
+  }
+  function cell(t, row, col) {
+    const o = tableOff[t] + (row - 1) * rowSize[t] + colOff[t][col];
+    const sz = colSize[t][col];
+    return sz === 2 ? r.u16(o) : sz === 4 ? r.u32(o) : b[o];
+  }
+  function coded(t, row, col, name) {
+    const v = cell(t, row, col);
+    const c = CODED[name];
+    return { t: c.t[v & ((1 << c.bits) - 1)], i: v >>> c.bits };
+  }
+
+  /* names for types */
+  const nested = {};
+  for (let i = 1; i <= rows[41]; i++) nested[cell(41, i, 0)] = cell(41, i, 1);
+  function typeDefFull(i, depth) {
+    if (!i || i > rows[2]) return '?';
+    const name = str(cell(2, i, 1)), ns = str(cell(2, i, 2));
+    if (nested[i] && (depth || 0) < 8) return typeDefFull(nested[i], (depth || 0) + 1) + '.' + name;
+    return ns ? ns + '.' + name : name;
+  }
+  function typeRefFull(i) {
+    if (!i || i > rows[1]) return '?';
+    const name = str(cell(1, i, 1)), ns = str(cell(1, i, 2));
+    const sc = coded(1, i, 0, 'ResScope');
+    if (sc.t === 1 && sc.i && sc.i !== i) return typeRefFull(sc.i) + '.' + name;
+    return ns ? ns + '.' + name : name;
+  }
+  function typeSpecName(i) {
+    const bl = blob(cell(27, i, 0));
+    if (!bl) return '?';
+    return sigType({ o: bl.off });
+  }
+  function typeName(t, i) {
+    if (t === 2) return typeDefFull(i);
+    if (t === 1) return typeRefFull(i);
+    if (t === 27) return typeSpecName(i);
+    return '?';
+  }
+  function dorName(v) { // TypeDefOrRefEncoded from signature blobs
+    const tag = v & 3, idx = v >>> 2;
+    return typeName([2, 1, 27][tag], idx);
+  }
+  function compU(c) { const [v, n] = comp(c.o); c.o += n; return v; }
+  function sigType(c) {
+    const e = b[c.o++];
+    switch (e) {
+      case 0x01: return 'void'; case 0x02: return 'bool'; case 0x03: return 'char'; case 0x04: return 'sbyte';
+      case 0x05: return 'byte'; case 0x06: return 'short'; case 0x07: return 'ushort'; case 0x08: return 'int';
+      case 0x09: return 'uint'; case 0x0A: return 'long'; case 0x0B: return 'ulong'; case 0x0C: return 'float';
+      case 0x0D: return 'double'; case 0x0E: return 'string'; case 0x16: return 'TypedReference';
+      case 0x18: return 'IntPtr'; case 0x19: return 'UIntPtr'; case 0x1C: return 'object';
+      case 0x0F: return sigType(c) + '*';
+      case 0x10: return 'ref ' + sigType(c);
+      case 0x11: case 0x12: return alias(dorName(compU(c)));
+      case 0x13: return 'T' + compU(c);
+      case 0x1E: return 'TM' + compU(c);
+      case 0x14: {
+        const t = sigType(c), rank = compU(c);
+        const ns = compU(c); for (let i = 0; i < ns; i++) compU(c);
+        const nl = compU(c); for (let i = 0; i < nl; i++) compU(c);
+        return t + '[' + ','.repeat(Math.max(0, rank - 1)) + ']';
+      }
+      case 0x15: {
+        c.o++;
+        const t = alias(dorName(compU(c)));
+        const n = compU(c), a = [];
+        for (let i = 0; i < n && i < 16; i++) a.push(sigType(c));
+        return t + '<' + a.join(', ') + '>';
+      }
+      case 0x1B: methodSig(c); return 'delegate*';
+      case 0x1D: return sigType(c) + '[]';
+      case 0x1F: case 0x20: compU(c); return sigType(c);
+      case 0x45: return sigType(c);
+      default: return 'object';
+    }
+  }
+  function methodSig(c) {
+    const cc = b[c.o++];
+    if (cc & 0x10) compU(c);
+    const n = compU(c);
+    const ret = sigType(c);
+    const params = [];
+    for (let i = 0; i < n && i < 64; i++) {
+      if (b[c.o] === 0x41) { c.o++; }
+      params.push(sigType(c));
+    }
+    return { hasThis: !!(cc & 0x20), ret, params, isField: (cc & 0xF) === 6 };
+  }
+  const sigCache = new Map();
+  function sigOf(blobIdx) {
+    let v = sigCache.get(blobIdx);
+    if (v) return v;
+    const bl = blob(blobIdx);
+    if (!bl) { v = { hasThis: false, ret: 'void', params: [] }; }
+    else if ((b[bl.off] & 0xF) === 6) { const c = { o: bl.off + 1 }; v = { isField: true, type: sigType(c), params: [], ret: '' }; }
+    else v = methodSig({ o: bl.off });
+    sigCache.set(blobIdx, v);
+    return v;
+  }
+  function localsOf(sigTok) {
+    const row = sigTok & 0xFFFFFF;
+    if (!row || !rows[17]) return [];
+    const bl = blob(cell(17, row, 0));
+    if (!bl || b[bl.off] !== 0x07) return [];
+    const c = { o: bl.off + 1 };
+    const n = compU(c), out = [];
+    for (let i = 0; i < n && i < 512; i++) out.push(sigType(c));
+    return out;
+  }
+
+  /* ── core tables ── */
+  const nTypes = rows[2], nMethods = rows[6], nFields = rows[4];
+  const types = [];
+  for (let i = 1; i <= nTypes; i++) {
+    const ext = coded(2, i, 3, 'TypeDefOrRef');
+    types.push({
+      idx: i, flags: cell(2, i, 0), name: str(cell(2, i, 1)), ns: str(cell(2, i, 2)),
+      base: ext.i ? alias(typeName(ext.t, ext.i)) : '',
+      fStart: cell(2, i, 4), mStart: cell(2, i, 5), ifaces: [], full: typeDefFull(i)
+    });
+  }
+  types.forEach(function (t, k) {
+    const nx = types[k + 1];
+    t.fEnd = nx ? nx.fStart : nFields + 1;
+    t.mEnd = nx ? nx.mStart : nMethods + 1;
+  });
+  for (let i = 1; i <= rows[9]; i++) {
+    const cl = cell(9, i, 0), it = coded(9, i, 1, 'TypeDefOrRef');
+    if (types[cl - 1]) types[cl - 1].ifaces.push(alias(typeName(it.t, it.i)));
+  }
+  const methodOwner = new Array(nMethods + 2).fill(0);
+  types.forEach(function (t) { for (let m = t.mStart; m < t.mEnd; m++) methodOwner[m] = t.idx; });
+
+  const impMap = {};
+  const pinvokes = [];
+  for (let i = 1; i <= rows[28]; i++) {
+    const mf = coded(28, i, 1, 'MemberForwarded');
+    if (mf.t !== 6) continue;
+    const scope = cell(28, i, 3);
+    const info = { dll: scope ? str(cell(26, scope, 0)) : '', entry: str(cell(28, i, 2)), method: mf.i };
+    impMap[mf.i] = info; pinvokes.push(info);
+  }
+
+  function paramNames(mi) {
+    const s = cell(6, mi, 5);
+    const e = mi < nMethods ? cell(6, mi + 1, 5) : rows[8] + 1;
+    const out = [];
+    for (let p = s; p < e && p <= rows[8]; p++) {
+      const seq = cell(8, p, 1);
+      if (seq > 0) out[seq - 1] = str(cell(8, p, 2));
+    }
+    return out;
+  }
+  function method(mi) {
+    const sg = sigOf(cell(6, mi, 4));
+    return {
+      idx: mi, rva: cell(6, mi, 0), implFlags: cell(6, mi, 1), flags: cell(6, mi, 2),
+      name: str(cell(6, mi, 3)), sig: sg, owner: methodOwner[mi]
+    };
+  }
+
+  /* member references → "Namespace.Type::Method" */
+  const memberRefs = [];
+  function memberRefInfo(i) {
+    const parent = coded(10, i, 0, 'MemberRefParent');
+    let cls = '?';
+    if (parent.t === 2) cls = typeDefFull(parent.i);
+    else if (parent.t === 1) cls = typeRefFull(parent.i);
+    else if (parent.t === 26) cls = str(cell(26, parent.i, 0));
+    else if (parent.t === 6) cls = typeDefFull(methodOwner[parent.i]);
+    else if (parent.t === 27) cls = typeSpecName(parent.i);
+    return { cls: alias(cls), name: str(cell(10, i, 1)), sig: sigOf(cell(10, i, 2)) };
+  }
+  const refSet = new Set();
+  for (let i = 1; i <= rows[10]; i++) {
+    try { const m = memberRefInfo(i); refSet.add(m.cls + '::' + m.name); } catch (e) { }
+  }
+  for (let i = 1; i <= rows[1]; i++) { try { refSet.add('type:' + typeRefFull(i)); } catch (e) { } }
+
+  /* assembly info */
+  const assemblyRefs = [];
+  for (let i = 1; i <= rows[35]; i++) assemblyRefs.push(str(cell(35, i, 6)) + ' ' + cell(35, i, 0) + '.' + cell(35, i, 1) + '.' + cell(35, i, 2) + '.' + cell(35, i, 3));
+  const assembly = rows[32] ? {
+    name: str(cell(32, 1, 7)), version: cell(32, 1, 1) + '.' + cell(32, 1, 2) + '.' + cell(32, 1, 3) + '.' + cell(32, 1, 4)
+  } : { name: rows[0] ? str(cell(0, 1, 1)) : '?', version: '' };
+
+  /* user string literals */
+  const userStrings = [];
+  if (usBase) {
+    let i = 1;
+    const end = streams['#US'].size;
+    while (i < end && userStrings.length < 20000) {
+      const [len, n] = comp(usBase + i);
+      if (len === 0) { i += n; continue; }
+      if (len > 1 && i + n + len <= end) userStrings.push(UTF16.decode(b.subarray(usBase + i + n, usBase + i + n + len - 1)));
+      i += n + len;
+    }
+  }
+
+  /* embedded resources */
+  const resources = [];
+  if (resRva && rows[40]) {
+    const ro = pe.rvaToOff(resRva);
+    for (let i = 1; i <= rows[40] && ro >= 0; i++) {
+      const impl = coded(40, i, 3, 'Implementation');
+      if (impl.i !== 0) continue;
+      const off = ro + cell(40, i, 0);
+      if (off + 4 > b.length) continue;
+      const len = r.u32(off);
+      const start = off + 4;
+      resources.push({
+        name: str(cell(40, i, 2)), size: len,
+        entropy: len > 4096 ? entropy(b, start, start + len) : 0,
+        isPE: b[start] === 0x4D && b[start + 1] === 0x5A
+      });
+    }
+  }
+
+  /* name obfuscation check */
+  let weird = 0, tiny = 0, total = 0;
+  const sampleName = (s) => {
+    total++;
+    if (/[^\x20-\x7e]/.test(s)) weird++;
+    else if (s.length <= 2 && !/^(a|b|c|id|x|y|z|i|j|k|ok|T)$/.test(s)) tiny++;
+  };
+  types.forEach(function (t) { if (t.idx > 1) sampleName(t.name); });
+  for (let i = 1; i <= nMethods; i++) { const n = str(cell(6, i, 3)); if (n[0] !== '.' && n[0] !== '<') sampleName(n); }
+  for (let i = 1; i <= nFields; i++) sampleName(str(cell(4, i, 1)));
+  const obfuscated = total >= 20 && (weird / total > 0.3 || tiny / total > 0.6);
+
+  /* ── tokens → text ── */
+  function methodText(tok) {
+    const t = tok >>> 24, i = tok & 0xFFFFFF;
+    if (t === 0x06 && i && i <= nMethods) {
+      const m = method(i);
+      return { cls: alias(typeDefFull(m.owner)), name: m.name, sig: m.sig, mi: m };
+    }
+    if (t === 0x0A && i && i <= rows[10]) { const m = memberRefInfo(i); return { cls: m.cls, name: m.name, sig: m.sig }; }
+    if (t === 0x2B && i && i <= rows[43]) {
+      const mo = coded(43, i, 0, 'MethodDefOrRef');
+      return methodText(((mo.t === 6 ? 0x06 : 0x0A) << 24) | mo.i);
+    }
+    return { cls: '?', name: 'token_' + hex(tok, 8), sig: { hasThis: false, params: [], ret: 'void' } };
+  }
+  function fieldText(tok) {
+    const t = tok >>> 24, i = tok & 0xFFFFFF;
+    if (t === 0x04 && i && i <= nFields) {
+      let owner = 0;
+      for (const ty of types) if (i >= ty.fStart && i < ty.fEnd) { owner = ty.idx; break; }
+      return { cls: alias(typeDefFull(owner)), name: str(cell(4, i, 1)) };
+    }
+    if (t === 0x0A && i && i <= rows[10]) { const m = memberRefInfo(i); return { cls: m.cls, name: m.name }; }
+    return { cls: '?', name: 'field_' + hex(tok, 8) };
+  }
+  function tokenType(tok) {
+    const t = tok >>> 24, i = tok & 0xFFFFFF;
+    if (t === 0x02 || t === 0x01 || t === 0x1B) return alias(typeName(t, i));
+    return 'T_' + hex(tok, 8);
+  }
+
+  /* ── method bodies ── */
+  function decodeBody(m) {
+    if (!m.rva) return null;
+    const o = pe.rvaToOff(m.rva);
+    if (o < 0) return null;
+    const b0 = r.u8(o);
+    let size, hdr, locals = [], maxStack = 8, eh = [];
+    if ((b0 & 3) === 2) { size = b0 >> 2; hdr = 1; }
+    else if ((b0 & 3) === 3) {
+      const fl = r.u16(o);
+      hdr = (fl >> 12) * 4; maxStack = r.u16(o + 2); size = r.u32(o + 4);
+      locals = localsOf(r.u32(o + 8));
+      if (fl & 8) {
+        let p2 = o + hdr + size;
+        p2 = (p2 + 3) & ~3;
+        for (let guard = 0; guard < 4; guard++) {
+          const kind = r.u8(p2);
+          const fat = !!(kind & 0x40);
+          const dsz = fat ? (r.u32(p2) >>> 8) : r.u8(p2 + 1);
+          const step = fat ? 24 : 12;
+          for (let q = p2 + 4; q + step <= p2 + dsz; q += step) {
+            if (fat) eh.push({ flags: r.u32(q), tryOff: r.u32(q + 4), tryLen: r.u32(q + 8), hOff: r.u32(q + 12), hLen: r.u32(q + 16), tok: r.u32(q + 20) });
+            else eh.push({ flags: r.u16(q), tryOff: r.u16(q + 2), tryLen: r.u8(q + 4), hOff: r.u16(q + 5), hLen: r.u8(q + 7), tok: r.u32(q + 8) });
+          }
+          if (!(kind & 0x80)) break;
+          p2 += dsz; p2 = (p2 + 3) & ~3;
+        }
+      }
+    } else return null;
+    if (size > 2000000 || o + hdr + size > b.length) return null;
+    return { ins: decodeIL(o + hdr, size), locals, maxStack, size, eh };
+  }
+  function decodeIL(start, size) {
+    const out = [];
+    let p = start;
+    const end = start + size;
+    while (p < end) {
+      const off = p - start;
+      let code = r.u8(p++);
+      if (code === 0xFE) code = 0xFE00 | r.u8(p++);
+      const op = OPS[code];
+      if (!op) { out.push({ off, name: '.db', kind: '', bad: code }); break; }
+      const ins = { off, name: op.n, kind: op.k };
+      switch (op.k) {
+        case 'b': ins.v = r.i8(p); p += 1; break;
+        case 'sv': ins.v = r.u8(p); p += 1; break;
+        case 'v': ins.v = r.u16(p); p += 2; break;
+        case 'i': ins.v = r.i32(p); p += 4; break;
+        case 'l': ins.v = r.i64(p); p += 8; break;
+        case 'f': ins.v = r.f32(p); p += 4; break;
+        case 'd': ins.v = r.f64(p); p += 8; break;
+        case 'sb': ins.v = (p + 1 - start) + r.i8(p); p += 1; break;
+        case 'ib': ins.v = (p + 4 - start) + r.i32(p); p += 4; break;
+        case 'T': ins.v = r.u32(p); p += 4; break;
+        case 'S': {
+          const n = Math.min(r.u32(p), 4096); p += 4;
+          const base = p + 4 * n - start, tg = [];
+          for (let i = 0; i < n; i++) tg.push(base + r.i32(p + 4 * i));
+          p += 4 * n; ins.v = tg; break;
+        }
+      }
+      out.push(ins);
+    }
+    return out;
+  }
+
+  function operandText(ins) {
+    const v = ins.v;
+    switch (ins.kind) {
+      case 'sb': case 'ib': return 'IL_' + hex(v, 4);
+      case 'S': return '(' + v.map(function (x) { return 'IL_' + hex(x, 4); }).join(', ') + ')';
+      case 'T': {
+        const t = v >>> 24;
+        if (t === 0x70) return csString(userString(v & 0xFFFFFF));
+        if (t === 0x06 || t === 0x0A || t === 0x2B) {
+          if (ins.name.indexOf('fld') >= 0) { const f = fieldText(v); return f.cls + '::' + f.name; }
+          const m = methodText(v);
+          return m.sig.ret + ' ' + m.cls + '::' + m.name + '(' + m.sig.params.join(', ') + ')';
+        }
+        if (t === 0x04) { const f = fieldText(v); return f.cls + '::' + f.name; }
+        return tokenType(v);
+      }
+      case 'l': return v.toString();
+      case '': return '';
+      default: return String(v);
+    }
+  }
+
+  function methodDisasm(m) {
+    const body = decodeBody(m);
+    if (!body) return ['    // no IL body (abstract, extern or native)'];
+    const out = ['    // code size ' + body.size + ', maxstack ' + body.maxStack];
+    if (body.locals.length) out.push('    .locals (' + body.locals.map(function (t, i) { return t + ' V_' + i; }).join(', ') + ')');
+    body.eh.forEach(function (e) {
+      const kinds = ['catch', 'filter', 'finally', '', 'fault'];
+      out.push('    .try IL_' + hex(e.tryOff, 4) + ' to IL_' + hex(e.tryOff + e.tryLen, 4) + ' ' + (kinds[e.flags & 7] || 'handler') +
+        (e.flags === 0 ? ' ' + tokenType(e.tok) : '') + ' handler IL_' + hex(e.hOff, 4) + ' to IL_' + hex(e.hOff + e.hLen, 4));
+    });
+    body.ins.forEach(function (ins) {
+      if (ins.bad !== undefined) { out.push('    IL_' + hex(ins.off, 4) + ': // unknown opcode 0x' + hex(ins.bad, 2)); return; }
+      out.push('    IL_' + hex(ins.off, 4) + ': ' + ins.name + (ins.kind ? ' ' + operandText(ins) : ''));
+    });
+    return out;
+  }
+
+  /* ── pseudo-C# lifting ── */
+  const CAST = { 'conv.i1': 'sbyte', 'conv.i2': 'short', 'conv.i4': 'int', 'conv.i8': 'long', 'conv.r4': 'float', 'conv.r8': 'double', 'conv.u4': 'uint', 'conv.u8': 'ulong', 'conv.u2': 'ushort', 'conv.u1': 'byte', 'conv.i': 'IntPtr', 'conv.u': 'UIntPtr', 'conv.r.un': 'double' };
+  const BIN = { add: '+', sub: '-', mul: '*', div: '/', 'div.un': '/', rem: '%', 'rem.un': '%', and: '&', or: '|', xor: '^', shl: '<<', shr: '>>', 'shr.un': '>>', 'add.ovf': '+', 'add.ovf.un': '+', 'mul.ovf': '*', 'mul.ovf.un': '*', 'sub.ovf': '-', 'sub.ovf.un': '-' };
+  const CMPBR = { beq: '==', bge: '>=', bgt: '>', ble: '<=', blt: '<', 'bne.un': '!=', 'bge.un': '>=', 'bgt.un': '>', 'ble.un': '<=', 'blt.un': '<' };
+
+  function liftMethod(m) {
+    const body = decodeBody(m);
+    if (!body) return ['    // no body (abstract, extern or native)'];
+    const ins = body.ins;
+    const pn = paramNames(m.idx);
+    const args = [];
+    if (m.sig.hasThis) args.push('this');
+    m.sig.params.forEach(function (_, i) { args.push(pn[i] || 'arg' + i); });
+    const lines = [];
+    const emit = function (s) { lines.push('        ' + s); };
+    const labels = new Set();
+    ins.forEach(function (x) {
+      if (x.kind === 'sb' || x.kind === 'ib') labels.add(x.v);
+      else if (x.kind === 'S') x.v.forEach(function (t) { labels.add(t); });
+    });
+    const ehMark = {};
+    const mark = function (off, s) { (ehMark[off] = ehMark[off] || []).push(s); };
+    body.eh.forEach(function (e) {
+      const kinds = ['catch (' + (e.flags === 0 ? tokenType(e.tok) : '') + ')', 'filter', 'finally', '', 'fault'];
+      mark(e.tryOff, '// try {');
+      mark(e.hOff, '// } ' + (kinds[e.flags & 7] || 'handler') + ' {');
+      mark(e.hOff + e.hLen, '// } end handler');
+    });
+    body.locals.forEach(function (t, i) { emit(t + ' V_' + i + ';'); });
+    if (body.locals.length) emit('');
+
+    const stack = [], rec = new Map();
+    let tmp = 0;
+    const pop = function () { return stack.length ? stack.pop() : '/*?*/'; };
+    const push = function (s) { stack.push(s); };
+    const simple = function (s) { return /^[\w.$"-]+$/.test(s) && s.length < 40; };
+    const isCallStmt = function (s) { return /\)$/.test(s) && /\(/.test(s) && !/^\(/.test(s); };
+
+    ins.forEach(function (x, n) {
+      if (ehMark[x.off]) ehMark[x.off].forEach(function (s) { lines.push('      ' + s); });
+      if (labels.has(x.off)) {
+        lines.push('      L_' + hex(x.off, 4) + ':');
+        if (!stack.length && rec.has(x.off)) rec.get(x.off).forEach(function (s) { stack.push(s); });
+      }
+      const nm = x.name;
+      let mt;
+      if (x.bad !== undefined) { emit('// unknown opcode 0x' + hex(x.bad, 2) + ' (stopped decoding)'); return; }
+      if (nm === 'nop' || nm.slice(-1) === '.' || nm === 'break') return;
+      if (/^ldarg\.\d$/.test(nm)) return push(args[+nm.slice(-1)] || 'arg' + nm.slice(-1));
+      if (nm === 'ldarg.s' || nm === 'ldarg') return push(args[x.v] || 'arg' + x.v);
+      if (nm === 'ldarga.s' || nm === 'ldarga') return push('ref ' + (args[x.v] || 'arg' + x.v));
+      if (nm === 'starg.s' || nm === 'starg') return emit((args[x.v] || 'arg' + x.v) + ' = ' + unparen(pop()) + ';');
+      if (/^ldloc\.\d$/.test(nm)) return push('V_' + nm.slice(-1));
+      if (nm === 'ldloc.s' || nm === 'ldloc') return push('V_' + x.v);
+      if (nm === 'ldloca.s' || nm === 'ldloca') return push('ref V_' + x.v);
+      if (/^stloc\.\d$/.test(nm)) return emit('V_' + nm.slice(-1) + ' = ' + unparen(pop()) + ';');
+      if (nm === 'stloc.s' || nm === 'stloc') return emit('V_' + x.v + ' = ' + unparen(pop()) + ';');
+      if (nm === 'ldnull') return push('null');
+      if (nm === 'ldc.i4.m1') return push('-1');
+      if (/^ldc\.i4\.\d$/.test(nm)) return push(nm.slice(-1));
+      if (nm === 'ldc.i4.s' || nm === 'ldc.i4') return push(String(x.v));
+      if (nm === 'ldc.i8') return push(x.v.toString() + 'L');
+      if (nm === 'ldc.r4') return push(String(+x.v.toFixed(6)) + 'f');
+      if (nm === 'ldc.r8') return push(String(x.v));
+      if (nm === 'ldstr') return push(csString(userString(x.v & 0xFFFFFF)));
+      if (nm === 'dup') {
+        const e = pop();
+        if (simple(e)) { push(e); push(e); } else { const t = 'tmp' + (++tmp); emit('var ' + t + ' = ' + unparen(e) + ';'); push(t); push(t); }
+        return;
+      }
+      if (nm === 'pop') { const e = pop(); if (isCallStmt(e)) emit(unparen(e) + ';'); return; }
+      if (BIN[nm]) { const c = pop(), a = pop(); return push('(' + a + ' ' + BIN[nm] + ' ' + c + ')'); }
+      if (nm === 'neg') return push('-' + pop());
+      if (nm === 'not') return push('~' + pop());
+      if (nm === 'ceq') { const c = pop(), a = pop(); return push('(' + a + ' == ' + c + ')'); }
+      if (nm === 'cgt' || nm === 'cgt.un') { const c = pop(), a = pop(); return push('(' + a + ' > ' + c + ')'); }
+      if (nm === 'clt' || nm === 'clt.un') { const c = pop(), a = pop(); return push('(' + a + ' < ' + c + ')'); }
+      if (nm.indexOf('conv.') === 0) {
+        const key = nm.replace('.ovf', '').replace(/\.un$/, '') ;
+        const ty = CAST[key] || CAST[nm] || 'int';
+        return push('((' + ty + ')' + pop() + ')');
+      }
+      if (nm === 'br' || nm === 'br.s' || nm === 'leave' || nm === 'leave.s') { emit('goto L_' + hex(x.v, 4) + ';'); stack.length = 0; return; }
+      if (nm === 'brtrue' || nm === 'brtrue.s' || nm === 'brfalse' || nm === 'brfalse.s') {
+        const c = pop();
+        if (stack.length) rec.set(x.v, stack.slice());
+        const neg = nm.indexOf('brfalse') === 0;
+        emit('if (' + (neg ? '!' + (simple(c) ? c : '(' + unparen(c) + ')') : unparen(c)) + ') goto L_' + hex(x.v, 4) + ';');
+        return;
+      }
+      const cb = nm.replace(/\.s$/, '');
+      if (CMPBR[cb]) {
+        const c = pop(), a = pop();
+        if (stack.length) rec.set(x.v, stack.slice());
+        emit('if (' + a + ' ' + CMPBR[cb] + ' ' + c + ') goto L_' + hex(x.v, 4) + ';');
+        return;
+      }
+      if (nm === 'switch') {
+        const c = pop();
+        emit('switch (' + unparen(c) + ') {');
+        x.v.forEach(function (t, i) { lines.push('            case ' + i + ': goto L_' + hex(t, 4) + ';'); });
+        emit('}');
+        return;
+      }
+      if (nm === 'ret') {
+        if (m.sig.ret === 'void' || !stack.length) { if (n !== ins.length - 1) emit('return;'); }
+        else emit('return ' + unparen(pop()) + ';');
+        stack.length = 0; return;
+      }
+      if (nm === 'throw') { emit('throw ' + unparen(pop()) + ';'); stack.length = 0; return; }
+      if (nm === 'rethrow') { emit('throw;'); stack.length = 0; return; }
+      if (nm === 'endfinally' || nm === 'endfilter') { emit('// ' + nm); return; }
+      if (nm === 'call' || nm === 'callvirt' || nm === 'newobj') {
+        mt = methodText(x.v);
+        const a = [];
+        for (let i = 0; i < mt.sig.params.length; i++) a.unshift(unparen(pop()));
+        if (nm === 'newobj') return push('new ' + mt.cls + '(' + a.join(', ') + ')');
+        let target = mt.cls;
+        if (mt.sig.hasThis) target = pop();
+        let name = mt.name;
+        if (name === '.ctor') { emit((target === 'this' ? 'base' : target + '..ctor') + '(' + a.join(', ') + ');'); return; }
+        if (/^get_\w+$/.test(name) && a.length === 0 && mt.sig.ret !== 'void') return push(target + '.' + name.slice(4));
+        if (/^set_\w+$/.test(name) && a.length === 1) return emit(target + '.' + name.slice(4) + ' = ' + a[0] + ';');
+        const expr = target + '.' + name + '(' + a.join(', ') + ')';
+        if (mt.sig.ret === 'void') emit(expr + ';'); else push(expr);
+        return;
+      }
+      if (nm === 'calli') { pop(); emit('// calli (indirect call, arguments not shown)'); push('/*calli result*/'); return; }
+      if (nm === 'jmp') { emit('// jmp ' + operandText(x)); return; }
+      if (nm === 'ldfld') { const f = fieldText(x.v); return push(pop() + '.' + f.name); }
+      if (nm === 'ldflda') { const f = fieldText(x.v); return push('ref ' + pop() + '.' + f.name); }
+      if (nm === 'ldsfld') { const f = fieldText(x.v); return push(f.cls + '.' + f.name); }
+      if (nm === 'ldsflda') { const f = fieldText(x.v); return push('ref ' + f.cls + '.' + f.name); }
+      if (nm === 'stfld') { const f = fieldText(x.v); const v = pop(), o = pop(); return emit(o + '.' + f.name + ' = ' + unparen(v) + ';'); }
+      if (nm === 'stsfld') { const f = fieldText(x.v); return emit(f.cls + '.' + f.name + ' = ' + unparen(pop()) + ';'); }
+      if (nm === 'newarr') return push('new ' + tokenType(x.v) + '[' + unparen(pop()) + ']');
+      if (nm === 'ldlen') return push(pop() + '.Length');
+      if (nm.indexOf('ldelem') === 0) { const i = pop(), a = pop(); return push(a + '[' + unparen(i) + ']'); }
+      if (nm.indexOf('stelem') === 0) { const v = pop(), i = pop(), a = pop(); return emit(a + '[' + unparen(i) + '] = ' + unparen(v) + ';'); }
+      if (nm.indexOf('ldind') === 0) return push('*' + pop());
+      if (nm.indexOf('stind') === 0) { const v = pop(), a = pop(); return emit('*' + a + ' = ' + unparen(v) + ';'); }
+      if (nm === 'box') return;
+      if (nm === 'unbox.any' || nm === 'unbox' || nm === 'castclass') return push('((' + tokenType(x.v) + ')' + pop() + ')');
+      if (nm === 'isinst') return push('(' + pop() + ' as ' + tokenType(x.v) + ')');
+      if (nm === 'ldtoken') {
+        const t = x.v >>> 24;
+        if (t === 0x04) { const f = fieldText(x.v); return push('fieldof(' + f.cls + '.' + f.name + ')'); }
+        if (t === 0x06 || t === 0x0A || t === 0x2B) { mt = methodText(x.v); return push('methodof(' + mt.cls + '.' + mt.name + ')'); }
+        return push('typeof(' + tokenType(x.v) + ')');
+      }
+      if (nm === 'ldftn' || nm === 'ldvirtftn') { if (nm === 'ldvirtftn') pop(); mt = methodText(x.v); return push('&' + mt.cls + '.' + mt.name); }
+      if (nm === 'initobj') return emit(pop() + ' = default(' + tokenType(x.v) + ');');
+      if (nm === 'ldobj') return push('*' + pop());
+      if (nm === 'stobj') { const v = pop(), a = pop(); return emit('*' + a + ' = ' + unparen(v) + ';'); }
+      if (nm === 'sizeof') return push('sizeof(' + tokenType(x.v) + ')');
+      if (nm === 'localloc') return push('stackalloc[' + pop() + ']');
+      emit('// ' + nm + (x.kind ? ' ' + operandText(x) : ''));
+    });
+    return lines;
+  }
+
+  /* ── C#-style declarations ── */
+  const ACCESS = ['', 'private', 'private protected', 'internal', 'protected', 'protected internal', 'public'];
+  function typeHeader(t) {
+    const vis = t.flags & 7;
+    let mods = vis === 1 || vis === 2 ? 'public' : vis === 4 ? 'protected' : vis === 5 ? 'internal' : vis === 6 || vis === 7 ? 'protected internal' : vis === 3 ? 'private' : 'internal';
+    if (vis === 3) mods = 'private';
+    let kind = 'class';
+    const base = t.base;
+    if (t.flags & 0x20) kind = 'interface';
+    else if (base === 'System.Enum') kind = 'enum';
+    else if (base === 'System.ValueType') kind = 'struct';
+    else if (/^System\.(Multicast)?Delegate$/.test(base)) kind = 'delegate';
+    else if ((t.flags & 0x80) && (t.flags & 0x100)) mods += ' static';
+    else if (t.flags & 0x80) mods += ' abstract';
+    else if (t.flags & 0x100) mods += ' sealed';
+    const bases = [];
+    if (base && !/^(object|System\.(ValueType|Enum|Object))$/.test(base) && kind === 'class') bases.push(base);
+    t.ifaces.forEach(function (i) { bases.push(i); });
+    const shown = t.name.replace(/`\d+$/, '');
+    return { kind, line: mods + ' ' + kind + ' ' + shown + (bases.length ? ' : ' + bases.join(', ') : '') };
+  }
+  function methodDeclText(m, t) {
+    const a = ACCESS[m.flags & 7] || 'private';
+    let mods = a;
+    if (m.flags & 0x10) mods += ' static';
+    if (m.flags & 0x400) mods += ' abstract';
+    else if (m.flags & 0x40) mods += (m.flags & 0x100) ? ' virtual' : ' override';
+    if ((m.flags & 0x2000) || impMap[m.idx]) mods += ' extern';
+    const pn = paramNames(m.idx);
+    const ps = m.sig.params.map(function (ty, i) { return ty + ' ' + (pn[i] || 'arg' + i); }).join(', ');
+    const shortT = t.name.replace(/`\d+$/, '');
+    if (m.name === '.ctor') return (a + ' ' + shortT + '(' + ps + ')').trim();
+    if (m.name === '.cctor') return 'static ' + shortT + '()';
+    return mods + ' ' + m.sig.ret + ' ' + m.name + '(' + ps + ')';
+  }
+  function fieldDeclText(fi) {
+    const fl = cell(4, fi, 0);
+    const a = ACCESS[fl & 7] || 'private';
+    let mods = a;
+    if (fl & 0x40) mods += ' const'; else { if (fl & 0x10) mods += ' static'; if (fl & 0x20) mods += ' readonly'; }
+    const sg = sigOf(cell(4, fi, 2));
+    return mods + ' ' + (sg.type || 'object') + ' ' + str(cell(4, fi, 1)) + ';';
+  }
+
+  function typeSource(ti, mode) {
+    const t = types[ti - 1];
+    if (!t) return '';
+    const out = [];
+    if (mode === 'il') {
+      out.push('.class ' + t.full + (t.base ? ' extends ' + t.base : ''));
+      out.push('{');
+      for (let f = t.fStart; f < t.fEnd && f <= nFields; f++) out.push('  .field ' + fieldDeclText(f).replace(/;$/, ''));
+      for (let mi = t.mStart; mi < t.mEnd && mi <= nMethods; mi++) {
+        const m = method(mi);
+        out.push('', '  .method ' + methodDeclText(m, t), '  {');
+        if (impMap[mi]) out.push('    .pinvokeimpl("' + impMap[mi].dll + '" as "' + impMap[mi].entry + '")');
+        else methodDisasm(m).forEach(function (l) { out.push(l); });
+        out.push('  }');
+      }
+      out.push('}');
+      return out.join('\n');
+    }
+    const h = typeHeader(t);
+    const indent = t.ns ? '    ' : '';
+    if (t.ns) out.push('namespace ' + t.ns + '\n{');
+    if (t.idx === 1 && t.name === '<Module>') out.push(indent + '// <Module>: global functions and module initializer');
+    out.push(indent + h.line);
+    out.push(indent + '{');
+    const body = [];
+    if (h.kind === 'enum') {
+      for (let f = t.fStart; f < t.fEnd && f <= nFields; f++) {
+        const nmf = str(cell(4, f, 1));
+        if (nmf !== 'value__') body.push(nmf + ',');
+      }
+    } else if (h.kind === 'delegate') {
+      for (let mi = t.mStart; mi < t.mEnd && mi <= nMethods; mi++) {
+        const m = method(mi);
+        if (m.name === 'Invoke') body.push('// delegate signature: ' + methodDeclText(m, t) + ';');
+      }
+    } else {
+      for (let f = t.fStart; f < t.fEnd && f <= nFields; f++) body.push(fieldDeclText(f));
+      if (body.length) body.push('');
+      for (let mi = t.mStart; mi < t.mEnd && mi <= nMethods; mi++) {
+        const m = method(mi);
+        const pi = impMap[mi];
+        if (pi) body.push('[DllImport("' + pi.dll + '", EntryPoint = "' + pi.entry + '")]');
+        if (pi || !m.rva) { body.push(methodDeclText(m, t) + ';', ''); continue; }
+        body.push(methodDeclText(m, t));
+        body.push('{');
+        liftMethod(m).forEach(function (l) { body.push(l.replace(/^    /, '')); });
+        body.push('}', '');
+      }
+    }
+    body.forEach(function (l) { out.push(l ? indent + '    ' + l : ''); });
+    out.push(indent + '}');
+    if (t.ns) out.push('}');
+    return out.join('\n');
+  }
+
+  function fullSource(mode, maxTypes) {
+    const parts = [];
+    const lim = Math.min(types.length, maxTypes || 5000);
+    for (let i = 1; i <= lim; i++) {
+      try { parts.push(typeSource(i, mode)); }
+      catch (e) { parts.push('// failed to decompile ' + types[i - 1].full + ': ' + e.message); }
+    }
+    return parts.join('\n\n');
+  }
+
+  let methodsCount = nMethods;
+  const typeList = types.map(function (t) {
+    const h = typeHeader(t);
+    return { idx: t.idx, name: t.full, ns: t.ns, kind: h.kind, methods: Math.max(0, t.mEnd - t.mStart), fields: Math.max(0, t.fEnd - t.fStart) };
+  });
+
+  return {
+    runtimeVersion, assembly, assemblyRefs, clrFlags, mixedMode: !(clrFlags & 1), entryToken,
+    entryName: (entryToken >>> 24) === 6 && (entryToken & 0xFFFFFF) <= nMethods ? (function () { const m = method(entryToken & 0xFFFFFF); return typeDefFull(m.owner) + '::' + m.name; })() : null,
+    typeList, methodsCount, fieldsCount: nFields, refs: Array.from(refSet), userStrings, pinvokes, resources, obfuscated,
+    typeSource, fullSource,
+    moduleRefs: Array.from({ length: rows[26] }, function (_, i) { return str(cell(26, i + 1, 0)); })
+  };
+}
+/* ───────────────────────── Findings: what it does + the 1–10 score ───────────────────────── */
+
+function normApi(n) {
+  if (!n) return '';
+  n = n.replace(/^Zw/, 'Nt');
+  if (/[a-z][AW]$/.test(n)) n = n.slice(0, -1);
+  return n.toLowerCase();
+}
+
+/* context handed to every rule */
+function makeContext(a) {
+  const impSet = new Set();
+  const impNames = [];
+  a.imports.forEach(function (i) {
+    const n = normApi(i.name);
+    if (n) { impSet.add(n); impNames.push(i.dll + '!' + i.name); }
+  });
+  (a.pinvokes || []).forEach(function (p) { impSet.add(normApi(p.entry)); });
+  return {
+    a, impSet, kind: a.kind,
+    imports: a.imports, refs: a.refs || [], strs: a.strings,
+    dlls: new Set(a.imports.map(function (i) { return i.dll.toLowerCase(); })),
+    nImports: a.imports.length + (a.pinvokes || []).length
+  };
+}
+function I(c) { // matched imports / P-Invokes
+  const out = [];
+  for (let k = 1; k < arguments.length; k++) {
+    const n = arguments[k].toLowerCase();
+    if (c.impSet.has(normApi(arguments[k]))) out.push(arguments[k]);
+    else if (c.impSet.has(n)) out.push(arguments[k]);
+  }
+  return out;
+}
+function Rf(c) { // matched managed API references
+  const pats = Array.prototype.slice.call(arguments, 1);
+  const out = [];
+  for (const r of c.refs) {
+    if (pats.some(function (p) { return p.test(r); })) { out.push(r.replace(/^type:/, '')); if (out.length >= 6) break; }
+  }
+  return out;
+}
+function St(c, re, max) {
+  max = max || 4;
+  const out = [];
+  for (const s of c.strs) {
+    if (re.test(s)) { out.push(clip(s.trim(), 90)); if (out.length >= max) break; }
+  }
+  return out;
+}
+function Distinct(c, re, flags) { // how many *different* matches of a global regex appear
+  const g = new RegExp(re.source, (re.flags || '').replace('g', '') + 'g');
+  const seen = new Set();
+  for (const s of c.strs) {
+    let m;
+    g.lastIndex = 0;
+    while ((m = g.exec(s)) && seen.size < 50) { seen.add(m[0].toLowerCase()); if (m[0] === '') g.lastIndex++; }
+  }
+  return Array.from(seen);
+}
+
+const RULES = [];
+function R(id, cat, w, title, msg, f) { RULES.push({ id, cat, w, title, msg, f }); }
+
+/* ───────── Code injection and hijacking ───────── */
+R('inject', 'Hijacking other programs', function (c, ev) { return ev.length >= 3 ? 7 : ev.length === 2 ? 4 : 1; },
+  'Can inject code into other programs',
+  'It can reach into other running programs: allocate memory inside them, write its own code there and start it running. ' +
+  'This is called code injection. Malware uses it to hide inside trusted programs (like explorer.exe) or to spy on them. ' +
+  'Debuggers, game trainers and some overlays do it legitimately, but that is rare.',
+  function (c) { return I(c, 'VirtualAllocEx', 'WriteProcessMemory', 'CreateRemoteThread', 'CreateRemoteThreadEx', 'NtCreateThreadEx', 'RtlCreateUserThread', 'QueueUserAPC', 'NtQueueApcThread', 'SetThreadContext', 'NtMapViewOfSection', 'NtWriteVirtualMemory'); });
+
+R('hollow', 'Hijacking other programs', 8, 'Looks like "process hollowing"',
+  'It starts a normal program in a paused state, empties it out, swaps in different code and resumes it. ' +
+  'This is one of the most common tricks malware uses to disguise itself as a harmless process.',
+  function (c) { const a = I(c, 'NtUnmapViewOfSection'), b = I(c, 'SetThreadContext', 'NtSetContextThread'), d = I(c, 'WriteProcessMemory', 'NtWriteVirtualMemory'), e = I(c, 'ResumeThread', 'NtResumeThread'); return a.length && b.length && d.length && e.length ? a.concat(b, d, e) : []; });
+
+R('shellcode', 'Hijacking other programs', 4, 'Runs raw machine code from memory',
+  'It allocates memory, copies bytes into it and then jumps into them. That is the standard way "shellcode" is launched. ' +
+  'Game engines and JIT compilers do similar things, but in a small program it is a strong warning sign.',
+  function (c) {
+    const a = I(c, 'VirtualAlloc', 'NtAllocateVirtualMemory');
+    const run = I(c, 'CreateThread', 'EnumWindows', 'EnumChildWindows', 'CallWindowProc', 'EnumSystemLocales', 'EnumDesktopWindows').concat(Rf(c, /Marshal::GetDelegateForFunctionPointer/));
+    const copy = I(c, 'RtlMoveMemory', 'memcpy', 'WriteProcessMemory').concat(Rf(c, /Marshal::Copy/));
+    return a.length && run.length && copy.length ? a.concat(run, copy) : [];
+  });
+
+R('hook', 'Spying', 1, 'Installs a Windows hook',
+  'It installs a Windows "hook", which lets a program watch or change messages going to other programs: key presses, mouse clicks, window events. ' +
+  'Accessibility tools and overlays use hooks, and so do keyloggers.',
+  function (c) { return I(c, 'SetWindowsHookEx'); });
+
+R('keylog', 'Spying', function (c, ev) { return I(c, 'SetWindowsHookEx').length && ev.length ? 5 : ev.length >= 3 ? 4 : 1; },
+  'Can read keyboard input',
+  'It can see what you type, even when another window is in front. That is the core of a keylogger, which steals passwords and private messages. ' +
+  'Games and hotkey tools read keys as well, so this alone does not prove anything.',
+  function (c) { return I(c, 'GetAsyncKeyState', 'GetKeyboardState', 'GetRawInputData', 'RegisterRawInputDevices', 'GetForegroundWindow', 'GetWindowText'); });
+
+R('screenshot', 'Spying', 2, 'Can take screenshots',
+  'It can capture what is on your screen. Screen recorders and remote-support tools do this on purpose; spyware does it quietly to see what you are doing.',
+  function (c) { const a = I(c, 'BitBlt', 'PrintWindow', 'GetDesktopWindow', 'GetWindowDC'); return (a.indexOf('BitBlt') >= 0 && a.length >= 2) || Rf(c, /Graphics::CopyFromScreen/).length ? a.concat(Rf(c, /Graphics::CopyFromScreen/)) : []; });
+
+R('clipboard', 'Spying', 1, 'Reads or changes the clipboard',
+  'It touches the clipboard. Normal for editors and password managers. Malware "clippers" watch for copied crypto wallet addresses and silently swap them for the attacker\'s.',
+  function (c) { return I(c, 'OpenClipboard', 'GetClipboardData', 'SetClipboardData', 'AddClipboardFormatListener').concat(Rf(c, /Clipboard::(GetText|SetText|GetDataObject|SetDataObject)/)); });
+
+R('clipper', 'Spying', 5, 'Matches crypto wallet addresses (clipper pattern)',
+  'It contains patterns for recognising Bitcoin/crypto wallet addresses. Together with clipboard access, this is exactly how "clipper" malware works: it waits for you to copy an address and swaps in the thief\'s.',
+  function (c) {
+    const s = St(c, /\[13\]\[a-km-zA-HJ-NP-Z1-9\]\{2[5-9],3[0-9]\}|bc1\[a-z0-9\]\{|0x\[a-fA-F0-9\]\{40\}|\[48\]\[0-9AB\]\[1-9A-HJ-NP-Za-km-z\]\{9[0-9]\}/);
+    return s.length && (I(c, 'GetClipboardData', 'SetClipboardData').length || Rf(c, /Clipboard::/).length) ? s : [];
+  });
+
+R('webcam', 'Spying', 3, 'Can use the webcam or microphone',
+  'It can start capturing from a camera or microphone. Fine for video-chat or recording apps, but it should only happen when you asked for it.',
+  function (c) { return I(c, 'capCreateCaptureWindow', 'capGetDriverDescription').concat(I(c, 'waveInOpen', 'waveInStart').length === 2 ? ['waveInOpen', 'waveInStart'] : []); });
+
+R('sysinfo', 'Spying', 1, 'Collects details about this PC',
+  'It looks up your computer name, user name or hardware details (CPU, graphics card, OS version). Telemetry and "system info" tools do this; info-stealers do it to identify the victim.',
+  function (c) { const a = I(c, 'GetComputerName', 'GetUserName', 'GetVolumeInformation').concat(St(c, /Win32_(Processor|VideoController|BaseBoard|DiskDrive|ComputerSystemProduct)/, 3), Rf(c, /ManagementObjectSearcher/)); return a.length >= 2 ? a : []; });
+
+/* ───────── Network ───────── */
+R('download', 'Network', function (c, ev) { return ev.some(function (e) { return /URLDownloadToFile|DownloadFile|DownloadData/.test(e); }) ? 3 : 2; },
+  'Downloads files or data from the internet',
+  'It can pull data or files from the internet. Updaters and anything online do this. Malware uses it to fetch the "real" harmful program after being installed (a downloader or dropper), so look at which addresses it contacts.',
+  function (c) { return I(c, 'URLDownloadToFile', 'URLDownloadToCacheFile', 'InternetOpenUrl', 'InternetReadFile', 'WinHttpReadData', 'HttpSendRequest', 'URLOpenBlockingStream').concat(Rf(c, /WebClient::(DownloadFile|DownloadString|DownloadData|DownloadFileAsync|DownloadStringAsync)/, /HttpClient::(GetStringAsync|GetByteArrayAsync|GetStreamAsync|GetAsync)/, /(Http)?WebRequest::Create/)); });
+
+R('socket', 'Network', 1, 'Opens network connections',
+  'It opens raw network connections. Needed by anything online (games, chat, remote tools), and also by malware talking to its "command and control" server.',
+  function (c) { const a = I(c, 'WSAStartup', 'connect', 'WSAConnect', 'send', 'recv', 'socket', 'WSASocket', 'getaddrinfo', 'gethostbyname'); const m = Rf(c, /TcpClient|Sockets\.Socket::Connect|UdpClient/); return a.length >= 3 ? a : m; });
+
+R('server', 'Network', 2, 'Can listen for incoming connections',
+  'It can wait for other computers to connect to it, acting like a small server. Normal in multiplayer games and servers. Backdoors use the same trick to let an attacker connect in.',
+  function (c) { const a = I(c, 'bind', 'listen', 'accept', 'WSAAccept'); return a.length >= 3 ? a : Rf(c, /TcpListener|HttpListener/); });
+
+R('discord', 'Network', 5, 'Sends data to a Discord webhook',
+  'It contains a Discord webhook address. Webhooks let a program post messages to a Discord channel, and info-stealing malware uses them as a free place to send stolen passwords and files.',
+  function (c) { return St(c, /discord(app)?\.com\/api\/webhooks\//i, 2); });
+
+R('telegram', 'Network', 5, 'Sends data to a Telegram bot',
+  'It talks to the Telegram bot API. Stealers and remote-access trojans often use Telegram as a free, hard-to-block place to send data they have collected.',
+  function (c) { return St(c, /api\.telegram\.org\/bot/i, 2); });
+
+R('rawip', 'Network', 2, 'Contacts a hard-coded IP address',
+  'It connects to a raw IP address instead of a normal website name. Legitimate software almost always uses domain names; malware often hard-codes the address of its server.',
+  function (c) { return St(c, /https?:\/\/(?!127\.|10\.|192\.168\.|0\.0\.0\.0|255\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)\d{1,3}(\.\d{1,3}){3}/, 3); });
+
+R('tor', 'Network', 4, 'Uses the Tor network (.onion)',
+  'It references Tor hidden services (.onion addresses). Privacy tools use Tor, but it is also how ransomware and trojans hide where their servers are.',
+  function (c) { return St(c, /\.onion\b/i, 3); });
+
+R('hosting', 'Network', 2, 'Fetches from a public file or text host',
+  'It contacts a free file/text hosting site. Attackers like these because they are free, trusted and hard to block, so payloads and settings often live there.',
+  function (c) { return St(c, /(pastebin\.com\/raw|paste\.ee\/r|hastebin|transfer\.sh|anonfiles|gofile\.io|cdn\.discordapp\.com\/attachments|raw\.githubusercontent\.com|ghostbin|mediafire\.com|mega\.nz)/i, 3); });
+
+R('ipcheck', 'Network', 1, 'Looks up your public IP address',
+  'It asks an online service "what is my IP address / location?". Normal for VPN or network tools; stealers do it to record where the victim is.',
+  function (c) { return St(c, /(api\.ipify\.org|ipinfo\.io|ip-api\.com|checkip\.|icanhazip|ifconfig\.me|ipapi\.co|myexternalip|geoplugin)/i, 2); });
+
+R('url_exe', 'Network', 3, 'Points to a downloadable program or script',
+  'It contains a web address ending in .exe, .dll, .ps1, .bat and similar. That is usually the "next stage" it intends to download and run.',
+  function (c) { return St(c, /https?:\/\/[^\s"']+\.(exe|dll|scr|bat|cmd|ps1|vbs|jar|msi|hta)(\?|$|\s)/i, 3); });
+
+R('ddns', 'Network', 3, 'Uses dynamic DNS or a tunnel service',
+  'It references dynamic-DNS or tunnelling services (duckdns, no-ip, ngrok, etc.). These give a home PC a fixed name, so they are popular for remote-control malware.',
+  function (c) { return St(c, /\.(duckdns\.org|no-ip\.(com|org|biz)|ddns\.net|hopto\.org|zapto\.org|serveo\.net|ngrok\.(io|com)|trycloudflare\.com)/i, 3); });
+
+R('exfil', 'Network', 2, 'Can send email or use FTP',
+  'It can send email or upload by FTP. Mail clients and backup tools do this; some spyware emails stolen data to the attacker.',
+  function (c) { return Rf(c, /SmtpClient::Send|MailMessage|FtpWebRequest/).concat(St(c, /(smtp\.(gmail|yandex|mail|outlook|office365)|^ftp:\/\/)/i, 2)); });
+
+/* ───────── Running other things ───────── */
+R('exec', 'Running programs', 1, 'Can start other programs',
+  'It can launch other programs. Completely normal on its own (launchers, installers, updaters).',
+  function (c) { return I(c, 'WinExec', 'ShellExecute', 'ShellExecuteEx', 'CreateProcess', 'CreateProcessAsUser', 'CreateProcessWithLogon', 'CreateProcessWithToken', 'system', '_wsystem').concat(Rf(c, /Process::Start|ProcessStartInfo/)); });
+
+R('cmd', 'Running programs', 2, 'Runs command-line commands in the background',
+  'It runs Windows commands behind the scenes (cmd /c ...). Installers do this too; malware uses it to run system tools and to clean up after itself.',
+  function (c) { return St(c, /\bcmd(\.exe)?\s+\/[ck]\b/i, 3); });
+
+R('ps', 'Running programs', 2, 'Uses PowerShell',
+  'It mentions PowerShell. Admin tools use it all the time; malware likes it because it can run powerful scripts without dropping a file.',
+  function (c) { return St(c, /powershell/i, 3); });
+
+R('ps_bad', 'Running programs', 5, 'Uses hidden or obfuscated PowerShell',
+  'It uses PowerShell options that hide the window, skip safety checks, run encoded text or download-and-run a script (-enc, -w hidden, -nop, bypass, IEX, DownloadString). Almost no honest program needs these combinations.',
+  function (c) { return St(c, /(-e(nc(odedcommand)?)?\s+[A-Za-z0-9+\/=]{20,}|-w(indowstyle)?\s+hidden|-nop\b|-noprofile|-exec(utionpolicy)?\s+bypass|-ep\s+bypass|\biex\b|invoke-expression|downloadstring|downloadfile\(|frombase64string)/i, 3); });
+
+R('lolbin', 'Running programs', 3, 'Abuses built-in Windows tools',
+  'It uses trusted Windows programs (certutil, bitsadmin, mshta, regsvr32, rundll32) in the ways attackers do: to download files or run scripts without raising alarms. These are known as "living off the land" tricks.',
+  function (c) { return St(c, /(certutil.*(-urlcache|-decode|-f\s)|bitsadmin.*\/transfer|mshta(\.exe)?\s+(http|vbscript|javascript)|regsvr32.*\/i:http|rundll32.*javascript:|wscript(\.exe)?\s+.*\.(vbs|js)\b)/i, 3); });
+
+R('dynload', 'Running programs', 2, 'Loads extra code while running',
+  'It loads additional code at run time. Plug-in systems do this; malware uses it to hide the real payload inside scrambled data so scanners cannot see it until it runs.',
+  function (c) { return Rf(c, /Assembly::(Load|LoadFrom|LoadFile|UnsafeLoadFrom)$/, /AppDomain::Load$/); });
+
+R('reflect', 'Running programs', 1, 'Calls code by name (reflection)',
+  'It calls methods and creates objects by name at run time. Common in frameworks and plug-in loaders, and also used by malware to hide what it calls.',
+  function (c) { return Rf(c, /(Method(Base|Info)|Type)::(Invoke|InvokeMember)$/, /Activator::CreateInstance$/); });
+
+R('compile', 'Running programs', 2, 'Compiles code on the fly',
+  'It builds and runs code while it is running. Scripting tools do this; so do some malware loaders that keep their real code as plain text.',
+  function (c) { return Rf(c, /CSharpCodeProvider|CodeDomProvider::Compile|CompileAssemblyFrom/); });
+
+R('dynapi', 'Running programs', 2, 'Hides which Windows functions it uses',
+  'It imports almost nothing but still looks Windows functions up by name while running. This hides what it does from simple scanners. It is typical of packed or obfuscated malware, though some tiny tools do it too.',
+  function (c) { return c.kind === 'native' && c.nImports <= 15 && I(c, 'GetProcAddress').length && I(c, 'LoadLibrary', 'LdrLoadDll').length ? ['GetProcAddress', 'LoadLibrary', c.nImports + ' imports total'] : []; });
+
+/* ───────── Staying on the PC ───────── */
+R('run_key', 'Persistence', function (c) { return I(c, 'RegSetValueEx', 'RegCreateKeyEx').length || Rf(c, /Registry(Key)?::SetValue/).length ? 4 : 3; },
+  'Starts itself with Windows (registry Run key)',
+  'It refers to the registry "Run" keys, which make a program start automatically at login. Plenty of apps offer "start with Windows"; malware does it to survive a restart.',
+  function (c) { return St(c, /\\(Microsoft\\Windows\\CurrentVersion\\Run(Once)?|Windows NT\\CurrentVersion\\Winlogon)/i, 3); });
+
+R('startup', 'Persistence', 3, 'Copies itself to the Startup folder',
+  'It refers to the Startup folder, whose contents run at login. A simple way for a program (or malware) to make sure it launches every time.',
+  function (c) { return St(c, /(\\Start Menu\\Programs\\Startup|shell:startup)/i, 2); });
+
+R('schtasks', 'Persistence', 3, 'Creates scheduled tasks',
+  'It sets up Windows scheduled tasks, which can start a program at a set time or at logon. Used by updaters, and by malware to come back after you close it.',
+  function (c) { return St(c, /(schtasks(\.exe)?\s+\/create|\\Microsoft\\Windows\\TaskScheduler)/i, 2).concat(Rf(c, /TaskScheduler|ITaskService|TaskService/)); });
+
+R('service', 'Persistence', 3, 'Installs or controls Windows services',
+  'It can create or start Windows services, background programs that run with high privileges and start with the PC. Needed by drivers and system software; also a favourite place for malware to settle in.',
+  function (c) { return I(c, 'CreateService').length ? I(c, 'CreateService', 'OpenSCManager', 'StartService', 'ChangeServiceConfig') : St(c, /\bsc(\.exe)?\s+(create|config)\b/i, 2); });
+
+R('persist_deep', 'Persistence', 5, 'Tampers with Windows startup internals',
+  'It touches deep Windows settings that control how programs start (Image File Execution Options, AppInit_DLLs, Winlogon shell and similar). These are classic advanced persistence and hijacking tricks.',
+  function (c) { return St(c, /(Image File Execution Options|AppInit_DLLs|\\Winlogon\\(Shell|Userinit)|SilentProcessExit|UserInitMprLogonScript|Policies\\Explorer\\Run)/i, 3); });
+
+R('wmi_persist', 'Persistence', 5, 'Uses WMI event subscriptions',
+  'It refers to WMI event consumers. They let code run later without any file in the Startup folder or registry Run key, which makes this a stealthy persistence method.',
+  function (c) { return St(c, /(root\\subscription|__EventFilter|CommandLineEventConsumer|ActiveScriptEventConsumer)/i, 2); });
+
+R('hosts', 'Persistence', 2, 'Edits the hosts file',
+  'It refers to the Windows hosts file, which can redirect websites to different addresses. Malware edits it to block security sites or fake banking pages.',
+  function (c) { return St(c, /drivers\\etc\\hosts/i, 1); });
+
+/* ───────── Hiding and anti-analysis ───────── */
+R('antidebug', 'Evasion', function (c, ev) { return ev.length >= 3 ? 3 : 2; },
+  'Checks whether it is being debugged',
+  'It looks for debuggers. Malware does this so analysts cannot study it; copy-protection and anti-cheat systems do it as well.',
+  function (c) { const ev = I(c, 'IsDebuggerPresent', 'CheckRemoteDebuggerPresent', 'NtQueryInformationProcess', 'OutputDebugString', 'NtSetInformationThread').concat(Rf(c, /Debugger::(IsAttached|Break)/)); return ev.length === 1 && ev[0] === 'IsDebuggerPresent' ? [] : ev; }); // lone IsDebuggerPresent is in nearly every MSVC program's startup code
+
+R('antivm', 'Evasion', function (c, ev) { return ev.length >= 2 ? 3 : 1; },
+  'Checks for virtual machines or sandboxes',
+  'It looks for signs of VMware, VirtualBox, QEMU or sandbox software. Malware does this to avoid running (and being caught) in an analyst\'s lab.',
+  function (c) { return Distinct(c, /(vmware|vmtoolsd|vboxservice|vboxtray|vboxguest|virtualbox|qemu|sbiedll|sandboxie|wine_get_unix_file_name|cuckoo|joeboxserver)/i); });
+
+R('antiav', 'Evasion', 3, 'Mentions antivirus programs by name',
+  'It lists names of antivirus programs or processes. It may be checking whether security software is installed or trying to shut it down.',
+  function (c) { const a = Distinct(c, /(msmpeng|msseces|avgui|avp\.exe|mbamservice|bdagent|ekrn|egui|avastui|savservice|wrsa)/i); return a.length >= 2 ? a : []; });
+
+R('defender_off', 'Evasion', 6, 'Tries to switch off Windows Defender',
+  'It contains commands that turn off Defender\'s real-time protection or add exclusions. No normal program should do this; it is a standard first step for malware.',
+  function (c) { return St(c, /(DisableRealtimeMonitoring|Set-MpPreference|Add-MpPreference|DisableAntiSpyware|DisableBehaviorMonitoring|TamperProtection|sc\s+stop\s+WinDefend)/i, 3); });
+
+R('amsi', 'Evasion', 5, 'Tries to blind Windows security scanning',
+  'It refers to AMSI or ETW, which Windows uses to let antivirus see what scripts and programs do. Patching them is a well-known way to make malware invisible.',
+  function (c) { return St(c, /(AmsiScanBuffer|AmsiInitFailed|EtwEventWrite|NtTraceEvent)/i, 3); });
+
+R('uac', 'Evasion', 4, 'Tries to bypass the UAC prompt',
+  'It uses known tricks to gain administrator rights without showing the "Do you want to allow this app to make changes?" prompt.',
+  function (c) { return St(c, /(fodhelper|eventvwr\.exe|ms-settings\\shell\\open\\command|computerdefaults|sdclt|cmstp\.exe|CMSTPLUA|\\mscfile\\shell)/i, 3); });
+
+R('priv', 'Evasion', function (c, ev) { return ev.length > 1 ? 3 : 1; },
+  'Gives itself extra system privileges',
+  'It adjusts its own security privileges (for example SeDebugPrivilege), which is needed to poke at other programs and the system. Admin tools do it; malware does it to gain control.',
+  function (c) { const a = I(c, 'AdjustTokenPrivileges'); return a.length ? a.concat(St(c, /Se(Debug|LoadDriver|Tcb|Backup)Privilege/, 2)) : []; });
+
+R('selfdelete', 'Evasion', 3, 'Deletes itself after running',
+  'It contains the usual commands for removing its own file once it has finished (ping to wait, then del). That erases evidence of what ran.',
+  function (c) { const a = St(c, /(ping(\.exe)?\s+(-n\s*\d+\s+)?(127\.0\.0\.1|localhost)|choice\s+\/c\s+y\s+\/n\s+\/d\s+y|timeout\s+\/t)/i, 2), b = St(c, /\bdel(\.exe)?\s+(\/[fqs]\s*)+/i, 2); return a.length && b.length ? a.concat(b) : []; });
+
+R('obfuscated', 'Evasion', 3, 'Code has been obfuscated',
+  'Names inside the program have been scrambled or the file carries the mark of a code protector (ConfuserEx, .NET Reactor, etc.). Commercial software sometimes does this to protect its code, but malware does it far more, to hide what it does.',
+  function (c) { const a = St(c, /(ConfuserEx|Confused by|\.NET Reactor|SmartAssembly|Eazfuscator|Dotfuscator|Babel Obfuscator|Agile\.NET|CodeVeil|KoiVM|Obfuscated by|ILProtector|DNGuard)/i, 2); return c.a.obfuscated ? ['Most type/method names are 1–2 characters or unreadable'].concat(a) : a; });
+
+R('packer', 'Evasion', function (c, ev) { return ev.some(function (e) { return /section/.test(e); }) ? 4 : 3; },
+  'Packed or encrypted code',
+  'Most of the file is compressed or scrambled and only unpacked when it runs. Legitimate programs sometimes use packers to shrink or protect themselves, but malware uses them far more often to dodge scanners.',
+  function (c) {
+    const out = [];
+    (c.a.sections || []).forEach(function (s) {
+      if (/^(UPX\d|\.aspack|\.adata|\.themida|\.winlice|\.vmp\d|\.enigma\d|\.petite|\.?MPRESS\d|\.nsp\d|\.perplex|\.packed|\.boom|PEC2|\.kkrunchy|\.RLPack)$/i.test(s.name)) out.push('known packer section "' + s.name + '"');
+      else if (c.kind === 'native' && s.entropy >= 7.3 && s.rawSize > 20000 && (s.exec || s.code)) out.push('section "' + s.name + '" is almost random data (entropy ' + s.entropy.toFixed(2) + ') but executable');
+    });
+    return out;
+  });
+
+R('rwx', 'Evasion', 2, 'Has memory that is both writable and executable',
+  'One part of the file can be changed while it runs and also executed. Normal programs avoid this; packers and self-modifying malware depend on it.',
+  function (c) { return c.kind === 'native' ? (c.a.sections || []).filter(function (s) { return s.exec && s.write; }).map(function (s) { return 'section "' + s.name + '"'; }) : []; });
+
+R('embedded_exe', 'Evasion', 5, 'Contains another program hidden inside',
+  'There is another Windows program stored inside this file (as raw data or as text). Droppers carry their real payload this way and unpack it when they run.',
+  function (c) {
+    const b64 = St(c, /^TVqQAAMAAAAEAAAA/, 1);
+    const n = c.strs.filter(function (s) { return /This program cannot be run in DOS mode/.test(s); }).length;
+    const out = b64.map(function (s) { return 'base64-encoded "MZ" header: ' + clip(s, 50); });
+    if (n >= 2) out.push(n + ' DOS stubs found (one expected)');
+    (c.a.resources || []).forEach(function (r) { if (r.isPE) out.push('resource "' + r.name + '" is an executable'); });
+    return out;
+  });
+
+R('payload_blob', 'Evasion', 3, 'Carries a large blob of scrambled data',
+  'It stores a big chunk of random-looking data inside itself. That is how droppers hide an encrypted payload until they are ready to unpack and run it. Games and installers also embed compressed assets, so check what it does with the data.',
+  function (c) {
+    const out = [];
+    (c.a.resources || []).forEach(function (r) { if (r.size > 20000 && r.entropy >= 7.5 && !r.isPE) out.push('resource "' + r.name + '" (' + Math.round(r.size / 1024) + ' KB, entropy ' + r.entropy.toFixed(2) + ')'); });
+    if (c.kind === 'native' && c.a.overlay && c.a.overlay.size > 100000 && c.a.overlay.entropy >= 7.5) out.push('appended data (' + Math.round(c.a.overlay.size / 1024) + ' KB, entropy ' + c.a.overlay.entropy.toFixed(2) + ')');
+    return out;
+  });
+
+/* ───────── Ransomware / destruction ───────── */
+R('ransom_note', 'Damage', function (c, ev) { return ev.length >= 2 ? 6 : 2; },
+  'Looks like a ransom message',
+  'It contains wording typical of ransom notes ("your files are encrypted", "pay in bitcoin", "decrypt your files"). Ransomware locks your documents and demands payment to unlock them.',
+  function (c) { return St(c, /(your (personal )?files (have been|are|were) (encrypted|locked)|all your files|decrypt(ion)? (key|tool)|ransom|pay.{0,30}(bitcoin|btc|monero|xmr)|recover your files|HOW_TO_(DECRYPT|RECOVER)|README_TO_DECRYPT)/i, 4); });
+
+R('ransom_ext', 'Damage', 3, 'Knows ransomware file extensions',
+  'It lists file endings used by ransomware to mark files it has locked (.locked, .crypt, .wncry, .lockbit and so on).',
+  function (c) { return St(c, /\.(locked|crypt\d*|crypted|encrypted|wncry|wnry|lockbit|ryk|conti|akira|blackcat|hive)\b/i, 3); });
+
+R('crypto', 'Damage', 1, 'Uses encryption',
+  'It encrypts or decrypts data. That is normal for anything protecting passwords or saves. It only becomes worrying alongside other signs, such as ransom notes or mass file changes.',
+  function (c) { return I(c, 'CryptEncrypt', 'CryptGenKey', 'CryptAcquireContext', 'CryptImportKey', 'BCryptEncrypt', 'BCryptGenerateSymmetricKey', 'CryptCreateHash').concat(Rf(c, /(Aes|Rijndael|RSA|DES|TripleDES)(CryptoServiceProvider|Managed|Cng)?::(CreateEncryptor|Encrypt|CreateDecryptor)/, /CryptoStream/)); });
+
+R('file_enum', 'Damage', 0, 'Walks through folders and files',
+  'It scans folders and lists files. Everything from search tools to backup apps does this.',
+  function (c) { return I(c, 'FindFirstFile', 'FindNextFile').concat(Rf(c, /Directory::(GetFiles|EnumerateFiles|GetDirectories)|DirectoryInfo::GetFiles/)); });
+
+R('shadow', 'Damage', 6, 'Deletes backups and recovery points',
+  'It contains commands that wipe Windows shadow copies and disable recovery. Ransomware does this so victims cannot restore their files without paying.',
+  function (c) { return St(c, /(vssadmin(\.exe)?\s+delete\s+shadows|wmic\s+shadowcopy\s+delete|bcdedit.*(recoveryenabled\s+no|bootstatuspolicy\s+ignoreallfailures)|wbadmin\s+delete\s+(catalog|systemstatebackup)|Win32_ShadowCopy)/i, 3); });
+
+R('miner', 'Damage', 5, 'Looks like a cryptocurrency miner',
+  'It refers to mining pools and coin-mining software (xmrig, stratum, Monero). Miners use your CPU/GPU and electricity to earn coins for someone else, and often run hidden.',
+  function (c) { return St(c, /(stratum\+(tcp|ssl)|xmrig|cryptonight|randomx|minexmr|nanopool|nicehash|ethermine|--donate-level|supportxmr)/i, 3); });
+
+R('rawdisk', 'Damage', 4, 'Accesses the raw disk',
+  'It opens the disk directly (PhysicalDrive). Partition and imaging tools need this; so do boot-sector wipers and bootkits that overwrite the start of the drive.',
+  function (c) { return St(c, /\\\\\.\\PhysicalDrive\d/i, 2); });
+
+R('bsod', 'Damage', 4, 'Can crash the whole PC (blue screen)',
+  'It uses calls that can deliberately crash Windows (marking itself critical or raising a hard error). A few security tools do it; prank or destructive malware does it on purpose.',
+  function (c) { return I(c, 'NtRaiseHardError', 'RtlSetProcessIsCritical'); });
+
+R('killproc', 'Damage', 2, 'Can find and kill other programs',
+  'It lists running programs and can terminate them. Task managers do that; malware uses it to shut down antivirus and monitoring tools.',
+  function (c) { const a = I(c, 'TerminateProcess'), b = I(c, 'CreateToolhelp32Snapshot', 'Process32First', 'Process32Next', 'EnumProcesses'); return a.length && b.length ? a.concat(b) : (Rf(c, /Process::Kill/).length && Rf(c, /Process::GetProcesses/).length ? ['Process.Kill', 'Process.GetProcesses'] : []); });
+
+R('lock_tools', 'Damage', 4, 'Disables Task Manager or other tools',
+  'It switches off Windows tools such as Task Manager, Registry Editor or the command prompt. That stops you from finding or removing it.',
+  function (c) { return St(c, /(DisableTaskMgr|DisableRegistryTools|DisableCMD|DisableLockWorkstation|NoControlPanel)/i, 3); });
+
+R('firewall', 'Damage', 3, 'Changes the Windows firewall',
+  'It adds firewall rules or turns the firewall off. Installers add rules; malware turns it off to communicate freely.',
+  function (c) { return St(c, /(netsh\s+(adv)?firewall|advfirewall\s+set\s+allprofiles\s+state\s+off|firewall\s+add\s+(rule|allowedprogram))/i, 2); });
+
+R('adduser', 'Damage', 4, 'Creates user accounts',
+  'It adds a new Windows user or adds one to the administrators group, a way for attackers to keep a back door open.',
+  function (c) { return I(c, 'NetUserAdd', 'NetLocalGroupAddMembers').concat(St(c, /net\s+(localgroup\s+administrators|user\s+\S+\s+\S+\s+\/add)/i, 2)); });
+
+/* ───────── Stolen data ───────── */
+R('steal_browser', 'Stealing data', 6, 'Targets saved browser passwords and cookies',
+  'It refers to the files where Chrome, Edge, Firefox and others store passwords, cookies and the keys that protect them. This is what an info-stealer goes after.',
+  function (c) {
+    const a = Distinct(c, /(\\Login Data|\\Web Data|Local State|logins\.json|key4\.db|signons\.sqlite|os_crypt|encrypted_key|\\Network\\Cookies|Chrome\\User Data|BraveSoftware|Mozilla\\Firefox\\Profiles|Opera Software|Microsoft\\Edge\\User Data|YandexBrowser)/i);
+    return a.length >= 2 || (a.length && I(c, 'CryptUnprotectData').length) ? a : [];
+  });
+
+R('steal_wallet', 'Stealing data', function (c, ev) { return ev.length >= 2 ? 5 : 1; },
+  'Targets crypto wallets',
+  'It refers to the folders of cryptocurrency wallets (Exodus, Electrum, MetaMask, wallet.dat). Stealers copy these files to drain your coins.',
+  function (c) { return Distinct(c, /(wallet\.dat|\\Exodus|\\Electrum|MetaMask|nkbihfbeogaeaoehlefnkodbefgpgknn|\\atomic\\|\\Coinomi|\\Guarda|\\Jaxx|\\Armory|Bitcoin\\wallets|Ethereum\\keystore|Trust Wallet|Phantom|Ronin)/i); });
+
+R('steal_tokens', 'Stealing data', 5, 'Targets Discord, Steam or Telegram logins',
+  'It looks into the folders where Discord, Telegram, Steam and Minecraft keep login data. Token grabbers steal these to take over accounts without needing your password.',
+  function (c) { return St(c, /(Discord\\Local Storage\\leveldb|discord(ptb|canary)?\\Local Storage|[\w-]{24}\.[\w-]{6}\.[\w-]{27}|mfa\.[\w-]{84}|Telegram Desktop\\tdata|\\Steam\\config|loginusers\.vdf|ssfn\d|launcher_accounts)/i, 3); });
+
+R('steal_apps', 'Stealing data', 4, 'Targets saved FTP, mail or VPN logins',
+  'It refers to files where FileZilla, WinSCP, Outlook, Thunderbird or VPN apps save their logins. Stealers collect these to break into your servers and accounts.',
+  function (c) { return St(c, /(FileZilla\\recentservers\.xml|sitemanager\.xml|Martin Prikryl|\\Thunderbird\\Profiles|Outlook\\Profiles|\\Pidgin|NordVPN|OpenVPN\\config|\\Foxmail|\\Mailbird)/i, 3); });
+
+R('steal_wifi', 'Stealing data', 4, 'Reads saved Wi-Fi passwords',
+  'It asks Windows to print stored Wi-Fi profiles in clear text (netsh wlan show profile key=clear). It is a common stealer step.',
+  function (c) { return St(c, /(netsh\s+wlan\s+(show|export)\s+profile|key=clear)/i, 2); });
+
+R('mimikatz', 'Stealing data', 10, 'Contains Mimikatz or similar credential tools',
+  'It includes strings from Mimikatz, the best-known tool for pulling Windows passwords out of memory. Attackers use it to move from one PC to the whole network.',
+  function (c) { return St(c, /(mimikatz|sekurlsa|gentilkiwi|lsadump|kerberos::|logonpasswords)/i, 3); });
+
+R('lsass', 'Stealing data', 7, 'Dumps the Windows login process (LSASS)',
+  'It targets lsass.exe, the Windows process that holds login credentials in memory, and has what it needs to read or dump it. This is a core credential-theft technique.',
+  function (c) { const a = St(c, /lsass(\.exe)?/i, 1); const b = I(c, 'MiniDumpWriteDump', 'ReadProcessMemory').concat(Rf(c, /MiniDumpWriteDump/)); return a.length && b.length ? a.concat(b) : []; });
+
+R('sam', 'Stealing data', 6, 'Copies Windows account databases',
+  'It tries to export the SAM/SYSTEM registry hives or ntds.dit, which contain password hashes for the whole PC or domain.',
+  function (c) { return St(c, /(reg(\.exe)?\s+save\s+hklm\\(sam|system|security)|ntds\.dit|secretsdump)/i, 3); });
+
+/* ───────── Harmless context ───────── */
+R('i_gui', 'About this file', 0, 'Has a graphical interface',
+  'It shows windows, buttons or dialogs, so it is a normal desktop application or has UI parts.',
+  function (c) { return I(c, 'CreateWindowEx', 'RegisterClass', 'DialogBoxParam', 'GetMessage', 'DispatchMessage', 'MessageBox').length >= 2 ? ['Win32 windowing'] : Rf(c, /System\.Windows\.Forms|PresentationFramework|System\.Windows\.(Controls|Window)/); });
+R('i_console', 'About this file', 0, 'Runs in a console window',
+  'It is built as a command-line program.',
+  function (c) { return c.a.subsystem === 3 ? ['Subsystem: Windows console'] : []; });
+R('i_files', 'About this file', 0, 'Reads and writes files',
+  'It opens, reads and writes files on disk, for settings, saves, logs or documents. Very common.',
+  function (c) { const a = I(c, 'CreateFile', 'ReadFile', 'WriteFile', 'GetFileSize', 'DeleteFile', 'CopyFile', 'MoveFile', 'SetFilePointer', 'CreateDirectory'); return a.length >= 2 ? a : Rf(c, /System\.IO\.File::|StreamReader|StreamWriter|FileStream/); });
+R('i_registry', 'About this file', 0, 'Reads or writes the registry',
+  'It uses the Windows registry, normally for settings or install information.',
+  function (c) { return I(c, 'RegOpenKeyEx', 'RegQueryValueEx', 'RegCloseKey', 'RegGetValue', 'RegCreateKeyEx', 'RegSetValueEx').concat(Rf(c, /Registry(Key)?::/)); });
+R('i_http', 'About this file', 0, 'Talks to websites and online services',
+  'It makes web (HTTP/HTTPS) requests, as used for updates, accounts, leaderboards, analytics or downloading content.',
+  function (c) { return I(c, 'InternetOpen', 'InternetConnect', 'HttpOpenRequest', 'WinHttpOpen', 'WinHttpConnect').concat(Rf(c, /HttpClient|WebClient|WebRequest|HttpWebRequest/), St(c, /curl_easy_/, 1)); });
+R('i_threads', 'About this file', 0, 'Runs work on several threads',
+  'It splits work across threads or tasks, a sign of a reasonably complex program.',
+  function (c) { const a = I(c, 'CreateThread', '_beginthreadex', 'WaitForSingleObject', 'EnterCriticalSection'); return a.length >= 3 ? a : Rf(c, /System\.Threading\.(Tasks\.Task|Thread)::/); });
+R('i_gfx', 'About this file', 0, 'Draws graphics (games / 3D / media)',
+  'It uses DirectX, OpenGL, Vulkan, SDL, Unity or similar libraries. Typical of games and media software.',
+  function (c) { const d = ['d3d9.dll', 'd3d11.dll', 'd3d12.dll', 'dxgi.dll', 'opengl32.dll', 'vulkan-1.dll', 'sdl2.dll', 'glfw3.dll'].filter(function (x) { return c.dlls.has(x); }); return d.concat(Rf(c, /UnityEngine\.|OpenTK|SharpDX|Microsoft\.Xna|MonoGame/)); });
+R('i_unity', 'About this file', 0, 'Looks like Unity game code',
+  'It references UnityEngine, so this is probably the compiled game-logic assembly (often named Assembly-CSharp.dll) of a Unity game or mod.',
+  function (c) { return Rf(c, /UnityEngine\./).length ? ['UnityEngine references'] : []; });
+R('i_audio', 'About this file', 0, 'Plays or records sound',
+  'It uses Windows audio or a sound library.',
+  function (c) { return I(c, 'PlaySound', 'waveOutOpen', 'mciSendString', 'XAudio2Create').concat(Rf(c, /System\.Media|NAudio|FMOD|OpenAL/)); });
+R('i_db', 'About this file', 0, 'Uses a database',
+  'It stores data in a database (SQLite, SQL Server and similar).',
+  function (c) { return Rf(c, /System\.Data\.|SQLite|MySql|Npgsql|Microsoft\.Data\.Sqlite/).concat(St(c, /(sqlite3_open|SQLite format 3)/, 1)); });
+R('i_json', 'About this file', 0, 'Reads or writes JSON / XML',
+  'It parses or saves structured data such as JSON or XML, usually settings or save files.',
+  function (c) { return Rf(c, /Newtonsoft|System\.Text\.Json|XmlDocument|XDocument|XmlSerializer/); });
+R('i_zip', 'About this file', 0, 'Compresses or extracts archives',
+  'It can create or open compressed files such as zip or gzip.',
+  function (c) { return Rf(c, /GZipStream|DeflateStream|ZipFile|ZipArchive|SharpZipLib|ICSharpCode/).concat(St(c, /(inflate|deflate) .* Jean-loup Gailly|zlib/i, 1)); });
+R('i_com', 'About this file', 0, 'Uses COM / OLE',
+  'It uses Windows COM objects (the older component system behind Office automation, shell integration and many UI controls).',
+  function (c) { return I(c, 'CoCreateInstance', 'CoInitializeEx', 'OleInitialize'); });
+R('i_paths', 'About this file', 0, 'Looks up standard folders',
+  'It asks Windows where folders like Documents or AppData are, or where it was installed. Normal for any app that saves data.',
+  function (c) { return I(c, 'SHGetFolderPath', 'SHGetKnownFolderPath', 'ExpandEnvironmentStrings', 'GetModuleFileName', 'GetEnvironmentVariable').concat(Rf(c, /Environment::(GetFolderPath|ExpandEnvironmentVariables)/)); });
+R('i_driver', 'About this file', 2, 'Is a kernel driver',
+  'It is a Windows kernel driver, so it runs with the highest privileges. Needed for hardware, antivirus and anti-cheat, but a malicious driver can hide malware or switch off security software. Windows requires drivers to be signed, and you should only install ones from vendors you trust.',
+  function (c) { return c.dlls.has('ntoskrnl.exe') || c.a.subsystem === 1 ? ['Imports ntoskrnl.exe / native subsystem'] : []; });
+R('i_installer', 'About this file', 0, 'Is (or contains) an installer',
+  'It carries the signature of a common installer builder (NSIS, Inno Setup, InstallShield, WiX).',
+  function (c) { return St(c, /(Nullsoft Install System|Inno Setup|InstallShield|WiX Toolset|NSIS Error)/i, 1); });
+R('i_autoit', 'About this file', 2, 'Made with AutoIt',
+  'It is a compiled AutoIt script. AutoIt is a legitimate automation tool, but it is also a very popular wrapper for malware, since the script is hidden inside the exe.',
+  function (c) { return St(c, /(AU3!|AutoIt v3)/, 1); });
+R('i_python', 'About this file', 1, 'A Python program bundled into an .exe',
+  'It was built with PyInstaller, py2exe or similar. The program is Python code packed inside, so this tool cannot show it; tools like pyinstxtractor can unpack it to real source.',
+  function (c) { return St(c, /(PyInstaller|python3\d+\.dll|_MEIPASS|py2exe|cx_Freeze)/, 1); });
+R('i_signed', 'About this file', 0, 'Carries a digital signature block',
+  'It has an Authenticode signature attached. This tool does not verify it. A valid signature from a known publisher is a good sign, but stolen certificates exist.',
+  function (c) { return c.a.signed ? ['Security directory present'] : []; });
+R('i_lib', 'About this file', 0, 'Exposes functions for other programs',
+  'It is a library: other programs can call the functions it exports.',
+  function (c) { return c.a.exports && c.a.exports.length ? [c.a.exports.length + ' exported functions'] : []; });
+
+const COMBOS = [
+  { id: 'dropper', w: 3, t: 'Downloader pattern',
+    m: 'It can fetch something from the internet and also launch programs. That is the classic recipe of a dropper/downloader. Updaters look similar, so judge by the addresses and what gets run.',
+    f: function (T) { return T.download && (T.exec || T.cmd || T.ps_bad || T.lolbin); } },
+  { id: 'bot', w: 2, t: 'Starts with Windows and talks to the internet',
+    m: 'It sets itself up to start automatically and has ways to contact outside servers, the typical setup of a backdoor or botnet client.',
+    f: function (T) { return (T.run_key || T.startup || T.schtasks || T.service || T.persist_deep || T.wmi_persist) && (T.download || T.socket || T.discord || T.telegram || T.rawip || T.ddns); } },
+  { id: 'stealer', w: 4, t: 'Collects private data and can send it out',
+    m: 'It has both a way to gather logins or keystrokes and a way to send things off the PC. That is the structure of an info-stealer.',
+    f: function (T) { return (T.steal_browser || T.steal_wallet || T.steal_tokens || T.steal_apps || T.steal_wifi || T.keylog) && (T.discord || T.telegram || T.download || T.exfil || T.socket || T.rawip); } },
+  { id: 'ransomware', w: 5, t: 'Has everything ransomware needs',
+    m: 'It can encrypt data, walk through folders and also carries ransom wording, locked-file extensions or backup-wiping commands. Together these match ransomware.',
+    f: function (T) { return T.crypto && T.file_enum && (T.ransom_note || T.ransom_ext || T.shadow); } },
+  { id: 'inject_net', w: 2, t: 'Injects into other programs and is online',
+    m: 'It can place code inside other programs and talk over the network, which fits a remote-access trojan or loader.',
+    f: function (T) { return T.inject && (T.download || T.socket); } },
+  { id: 'loader', w: 3, t: 'Hidden loader',
+    m: 'It loads code at run time and also hides data inside itself (obfuscation, a big scrambled blob or an embedded program). That is how many malware loaders unpack their real payload in memory without leaving a file.',
+    f: function (T) { return T.dynload && (T.packer || T.obfuscated || T.payload_blob || T.embedded_exe); } },
+  { id: 'evasion', w: 3, t: 'Piles of anti-analysis tricks',
+    m: 'Several different evasion tricks appear together (debugger checks, VM checks, packing, security-tool tampering). Legitimate programs rarely bother with more than one.',
+    f: function (T) { return ['antidebug', 'antivm', 'antiav', 'defender_off', 'amsi', 'uac', 'packer', 'obfuscated'].filter(function (k) { return T[k]; }).length >= 3; } }
+];
+
+const BANDS = [
+  { max: 1, name: 'Nothing suspicious found', tone: 'clean',
+    msg: 'None of the checks in this tool raised a concern. That does not guarantee the file is safe, because a static scan cannot see everything, but nothing here looks harmful.' },
+  { max: 3, name: 'Probably harmless', tone: 'low',
+    msg: 'It uses a few features that are common in ordinary software (like starting programs or talking to the internet) but nothing that clearly points at malicious intent.' },
+  { max: 5, name: 'Some suspicious behaviour', tone: 'mid',
+    msg: 'It has several capabilities that malware also uses. Plenty of legitimate programs look like this too, so check where the file came from and what the flagged items below actually are before trusting it.' },
+  { max: 7, name: 'Suspicious', tone: 'high',
+    msg: 'It combines behaviours that are rare in honest software and common in malware. Do not run it on a PC you care about unless you know exactly where it came from; upload it to an online scanner for a second opinion.' },
+  { max: 9, name: 'Very likely malicious', tone: 'bad',
+    msg: 'Many strong warning signs line up the way they do in real malware. Treat it as dangerous: do not run it, and delete it or isolate it.' },
+  { max: 10, name: 'Almost certainly malicious', tone: 'bad',
+    msg: 'It contains well-known attack tooling or an extreme set of malicious behaviours. Do not run it. If you already did, disconnect from the network, change your passwords from a clean device and scan the PC.' }
+];
+const THRESHOLDS = [1, 3, 5, 7, 10, 13, 17, 22, 28];
+
+function scoreFindings(a) {
+  const c = makeContext(a);
+  const found = [];
+  const T = {};
+  RULES.forEach(function (rule) {
+    let ev;
+    try { ev = rule.f(c); } catch (e) { ev = []; }
+    if (!ev || !ev.length) return;
+    ev = Array.from(new Set(ev)).slice(0, 6);
+    const w = typeof rule.w === 'function' ? rule.w(c, ev) : rule.w;
+    T[rule.id] = true;
+    found.push({ id: rule.id, cat: rule.cat, w, title: rule.title, msg: rule.msg, evidence: ev });
+  });
+  COMBOS.forEach(function (cb) {
+    let ok = false;
+    try { ok = cb.f(T); } catch (e) { }
+    if (ok) found.push({ id: cb.id, cat: 'Combination', w: cb.w, title: cb.t, msg: cb.m, evidence: [], combo: true });
+  });
+  let points = 0;
+  found.forEach(function (f) { points += f.w; });
+  let score = 1;
+  THRESHOLDS.forEach(function (t) { if (points >= t) score++; });
+  score = Math.min(10, score);
+  found.forEach(function (f) { f.sev = f.w >= 5 ? 'high' : f.w >= 3 ? 'medium' : f.w >= 1 ? 'low' : 'info'; });
+  found.sort(function (x, y) { return y.w - x.w; });
+  const band = BANDS.find(function (bd) { return score <= bd.max; });
+  return { score, points, findings: found, band };
+}
+/* ───────────────────────── Orchestrator: try each file type, return one result object ───────────────────────── */
+
+const TOOLCHAINS = [
+  ['Go', function (a) { return a.strs.some(function (s) { return /Go build ID|runtime\.main|\.go\.buildinf/.test(s); }); }],
+  ['Rust', function (a) { return a.strs.some(function (s) { return /RUST_BACKTRACE|\/rustc\/[0-9a-f]{8}/.test(s); }); }],
+  ['Delphi / Free Pascal', function (a) { return a.sections.some(function (s) { return /^(\.itext|CODE)$/.test(s.name); }) && a.strs.some(function (s) { return /(Borland|Embarcadero|FreePascal|TObject)/.test(s); }); }],
+  ['MinGW (GCC)', function (a) { return a.strs.some(function (s) { return /GCC: \(|mingw|libgcc_s/i.test(s); }); }],
+  ['Microsoft Visual C++', function (a) { return Array.from(a.dlls).some(function (d) { return /^(msvcp\d+|vcruntime\d+|msvcr\d+|ucrtbase|api-ms-win-crt-)/.test(d); }); }],
+  ['AutoIt', function (a) { return a.strs.some(function (s) { return /AU3!|AutoIt v3/.test(s); }); }],
+  ['Python (bundled)', function (a) { return a.strs.some(function (s) { return /PyInstaller|python3\d+\.dll|_MEIPASS/.test(s); }); }],
+  ['NSIS installer', function (a) { return a.strs.some(function (s) { return /Nullsoft Install System/.test(s); }); }],
+  ['Inno Setup installer', function (a) { return a.strs.some(function (s) { return /Inno Setup/.test(s); }); }]
+];
+
+function nativeInterface(res) {
+  const out = [];
+  out.push('// Native code: this file contains compiled machine code, not .NET IL.');
+  out.push('// The original C/C++ source cannot be recovered here, so this is what the');
+  out.push('// file\'s headers reveal about its interface: what it offers and what it uses.');
+  out.push('');
+  out.push('// ── Exports (functions other programs can call) ──');
+  if (!res.exports.length) out.push('// (none)');
+  res.exports.slice(0, 2000).forEach(function (e) {
+    out.push(e.forward ? '// ' + e.name + ' -> forwarded to ' + e.forward
+      : 'extern "C" __declspec(dllexport) /* ordinal ' + e.ordinal + ', RVA 0x' + hex(e.rva, 8) + ' */ void* __stdcall ' + e.name + '(/* signature unknown */);');
+  });
+  out.push('');
+  out.push('// ── Imports (what it asks Windows and other libraries to do) ──');
+  const by = {};
+  res.imports.forEach(function (i) { (by[i.dll] = by[i.dll] || []).push(i.name); });
+  const dlls = Object.keys(by).sort();
+  if (!dlls.length) out.push('// (none)');
+  dlls.forEach(function (d) {
+    out.push('// ' + d + (by[d].length ? '  (' + by[d].length + ')' : ''));
+    out.push('//     ' + by[d].join(', ').replace(/(.{1,92})(, |$)/g, '$1,\n//     ').replace(/,\n\/\/     $/, ''));
+  });
+  return out.join('\n');
+}
+
+function hexDump(b, start, len) {
+  const lines = [];
+  for (let i = 0; i < len && start + i < b.length; i += 16) {
+    const row = [];
+    let asc = '';
+    for (let j = 0; j < 16 && start + i + j < b.length && i + j < len; j++) {
+      const v = b[start + i + j];
+      row.push(hex(v, 2));
+      asc += v >= 32 && v < 127 ? String.fromCharCode(v) : '.';
+    }
+    lines.push(hex(start + i, 8) + '  ' + row.join(' ').padEnd(47) + '  ' + asc);
+  }
+  return lines.join('\n');
+}
+
+function analyze(buffer, fileName) {
+  const b = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  const res = { fileName: fileName || 'file', size: b.length, kind: 'unsupported', steps: [], notes: [], source: null };
+  const step = function (label, ok, detail) { res.steps.push({ label, ok, detail: detail || '' }); };
+
+  if (b.length < 64) {
+    step('Reading the file', false, 'Too small to be a program (' + b.length + ' bytes).');
+    res.problem = 'That file is too small to be a DLL or EXE.';
+    return res;
+  }
+
+  const m0 = b[0], m1 = b[1];
+  if (!(m0 === 0x4D && m1 === 0x5A)) {
+    step('Checking for a Windows (PE) header', false, 'No "MZ" header at the start.');
+    if (m0 === 0x7F && m1 === 0x45 && b[2] === 0x4C && b[3] === 0x46) res.problem = 'That is a Linux ELF binary (.so / executable), not a Windows DLL. This tool only reads Windows PE files (.dll, .exe, .sys, .ocx, .scr).';
+    else if (m0 === 0x50 && m1 === 0x4B) res.problem = 'That looks like a zip-based archive (zip, jar, docx, apk…), not a DLL. Unzip it first and drop in the .dll or .exe inside.';
+    else if ((b[0] === 0xCF || b[0] === 0xCA || b[0] === 0xFE) && (b[1] === 0xFA || b[1] === 0xFE || b[1] === 0xBA)) res.problem = 'That looks like a macOS Mach-O binary, not a Windows DLL.';
+    else res.problem = 'That does not look like a Windows program: it has no "MZ" header. Drop in a .dll, .exe, .sys, .ocx or .scr file.';
+    return res;
+  }
+  step('Checking for a Windows (PE) header', true, 'Found "MZ" header.');
+
+  const pe = parsePE(b);
+  let strings = [];
+  try { strings = extractStrings(b, 5, 30000); } catch (e) { }
+  const a = {
+    kind: 'native', imports: [], pinvokes: [], refs: [], strings: strings, sections: [], resources: [], exports: [],
+    overlay: null, signed: false, subsystem: 0, obfuscated: false
+  };
+
+  if (!pe) {
+    step('Reading the PE headers', false, 'Headers are damaged or unusual. Falling back to a text-only scan.');
+    res.kind = 'damaged';
+    res.notes.push('The PE headers could not be parsed, so only the file\'s readable text was checked. This is itself unusual for a normal program.');
+    res.strings = strings;
+    const sc = scoreFindings(a);
+    Object.assign(res, sc, { summary: { 'Format': 'Damaged / unknown PE' } });
+    return res;
+  }
+  step('Reading the PE headers', true, (pe.is64 ? 'PE32+ ' : 'PE32 ') + (MACHINES[pe.machine] || 'unknown CPU') + ', ' + pe.sections.length + ' sections.');
+
+  a.subsystem = pe.subsystem;
+  a.imports = parseImports(pe);
+  a.exports = parseExports(pe);
+  a.sections = sectionInfo(pe);
+  a.signed = pe.dirs[4].size > 0;
+  a.dlls = new Set(a.imports.map(function (i) { return i.dll.toLowerCase(); }));
+  a.strs = strings;
+
+  // appended data after the last section
+  let ovStart = pe.lastSectionEnd, ovSize = b.length - ovStart;
+  if (a.signed) ovSize -= pe.dirs[4].size;
+  if (ovSize > 1024 && ovStart < b.length) a.overlay = { size: ovSize, entropy: entropy(b, ovStart, Math.min(b.length, ovStart + 8 * 1024 * 1024)) };
+
+  /* ── try .NET first ── */
+  let net = null;
+  try { net = parseDotNet(pe); } catch (e) { res.notes.push('The .NET metadata could not be fully read (' + e.message + '), so the file is treated as native.'); }
+  if (pe.dirs[14].rva && !net) step('Looking for .NET (CLR) metadata', false, 'A CLR header exists but the metadata is unreadable.');
+  else if (net) step('Looking for .NET (CLR) metadata', true, 'Found .NET ' + net.runtimeVersion + (net.mixedMode ? ' (mixed-mode: also contains native code)' : '') + '.');
+  else step('Looking for .NET (CLR) metadata', false, 'No CLR header: not a .NET assembly.');
+
+  if (net) {
+    res.kind = 'dotnet';
+    a.kind = 'dotnet';
+    a.refs = net.refs;
+    a.pinvokes = net.pinvokes;
+    a.resources = net.resources;
+    a.obfuscated = net.obfuscated;
+    a.strings = strings.concat(net.userStrings);
+    res.net = net;
+    step('Decompiling managed code', true, net.typeList.length + ' types, ' + net.methodsCount + ' methods turned into C#-style source.');
+    res.source = { available: true, label: 'C#-style source (reconstructed from IL)' };
+  } else {
+    res.kind = 'native';
+    step('Falling back to native (C / C++ / other) analysis', true, 'Reading imports, exports, sections and strings.');
+    res.nativeText = nativeInterface({ imports: a.imports, exports: a.exports });
+    const ep = pe.rvaToOff(pe.entryRva);
+    res.entryHex = ep >= 0 ? hexDump(b, ep, 128) : '(entry point not in file)';
+    step('Looking for source code', false, 'Native machine code was compiled from C/C++/Rust/etc. and the original source is not stored in it.');
+    res.source = { available: false, label: 'No source available (native code)' };
+  }
+
+  const a2 = a;
+  a2.kind = res.kind;
+  const sc = scoreFindings(a2);
+  Object.assign(res, sc);
+
+  const toolchain = TOOLCHAINS.filter(function (t) { try { return t[1](a2); } catch (e) { return false; } }).map(function (t) { return t[0]; });
+  const ts = pe.timestamp;
+  res.summary = {
+    'Format': res.kind === 'dotnet' ? '.NET assembly' + (net.mixedMode ? ' (mixed-mode)' : '') : 'Native Windows ' + (pe.isDll ? 'DLL' : 'program'),
+    'CPU': MACHINES[pe.machine] || 'Unknown (0x' + hex(pe.machine, 4) + ')',
+    'Type': (pe.isDll ? 'Library (DLL)' : 'Executable') + ' · ' + (SUBSYSTEMS[pe.subsystem] || 'subsystem ' + pe.subsystem),
+    'Compiled': ts === 0 ? 'Not recorded' : new Date(ts * 1000).toISOString().slice(0, 10) + (ts * 1000 > Date.now() + 864e5 ? ' (in the future: faked?)' : ''),
+    'Signature': a.signed ? 'Has an Authenticode signature block (not verified here)' : 'Unsigned',
+    'Entry point': '0x' + hex(pe.entryRva, 8)
+  };
+  if (net) {
+    res.summary['Assembly'] = (net.assembly.name || '?') + (net.assembly.version ? ' v' + net.assembly.version : '');
+    res.summary['Runtime'] = net.runtimeVersion;
+    if (net.entryName) res.summary['Main method'] = net.entryName;
+  }
+  if (toolchain.length) res.summary['Built with'] = toolchain.join(', ');
+  res.sections = a.sections;
+  res.imports = a.imports;
+  res.exports = a.exports;
+  res.strings = a2.strs;
+  res.pinvokes = a.pinvokes;
+  res.overlay = a.overlay;
+  return res;
+}
+
+if (typeof module !== 'undefined') module.exports = { analyze };
+if (typeof window !== 'undefined') window.MausiEngine = { analyze };
+
+</script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var MAX = 80 * 1024 * 1024;
+  var busy = false;
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, reduce ? 0 : ms); }); }
+  function fmtSize(n) { return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(2) + ' MB'; }
+  function download(name, text) {
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  async function sha256(buf) {
+    try {
+      var h = await crypto.subtle.digest('SHA-256', buf);
+      return Array.prototype.map.call(new Uint8Array(h), function (x) { return x.toString(16).padStart(2, '0'); }).join('');
+    } catch (e) { return '(unavailable in this browser)'; }
+  }
+
+  /* ── tiny syntax highlighter (escapes everything, wraps tokens) ── */
+  var KW = 'abstract|as|base|bool|break|byte|case|catch|char|class|const|default|delegate|double|else|enum|extern|false|finally|float|goto|if|int|interface|internal|is|long|namespace|new|null|object|override|private|protected|public|readonly|ref|return|sbyte|short|static|string|struct|switch|this|throw|true|try|typeof|uint|ulong|ushort|var|virtual|void|while|' +
+    'ldarg|ldloc|stloc|ldstr|ldc|call|callvirt|newobj|ret|brtrue|brfalse|br|beq|bne|bgt|blt|bge|ble|leave|pop|dup|add|sub|mul|div|ldfld|stfld|ldsfld|stsfld|box|castclass|isinst|newarr|ldnull|nop|switch|throw|conv|ceq|cgt|clt|stelem|ldelem|ldlen|initobj|ldtoken|ldftn|method|field|locals|try|pinvokeimpl';
+  var HL = new RegExp('(\\/\\/[^\\n]*)|("(?:[^"\\\\\\n]|\\\\.)*"?)|\\b(IL_[0-9A-F]{4}|L_[0-9A-F]{4})\\b|\\b(' + KW + ')\\b|\\b(0x[0-9a-fA-F]+|\\d+(?:\\.\\d+)?[fLu]?)\\b', 'g');
+  function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function highlight(text) {
+    var out = '', last = 0, m;
+    HL.lastIndex = 0;
+    while ((m = HL.exec(text))) {
+      out += esc(text.slice(last, m.index));
+      var cls = m[1] ? 'c' : m[2] ? 's' : m[3] ? 'l' : m[4] ? 'k' : 'n';
+      out += '<span class="' + cls + '">' + esc(m[0]) + '</span>';
+      last = m.index + m[0].length;
+      if (m[0].length === 0) HL.lastIndex++;
+    }
+    return out + esc(text.slice(last));
+  }
+
+  /* ── file intake ── */
+  var drop = $('drop'), input = $('file');
+  drop.addEventListener('click', function () { if (!busy) input.click(); });
+  drop.addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && !busy) { e.preventDefault(); input.click(); } });
+  input.addEventListener('change', function () { if (input.files[0]) handle(input.files[0]); input.value = ''; });
+  ['dragenter', 'dragover'].forEach(function (ev) { window.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function (ev) { window.addEventListener(ev, function (e) { e.preventDefault(); if (ev === 'drop' || e.target === document.documentElement || !e.relatedTarget) drop.classList.remove('over'); }); });
+  window.addEventListener('drop', function (e) { var f = e.dataTransfer && e.dataTransfer.files[0]; if (f && !busy) handle(f); });
+
+  async function handle(file) {
+    busy = true;
+    var stepsCard = $('stepsCard'), steps = $('steps'), results = $('results');
+    results.hidden = true;
+    stepsCard.hidden = false;
+    steps.innerHTML = '';
+    $('fileLine').textContent = file.name + ' · ' + fmtSize(file.size);
+    stepsCard.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    try {
+      if (file.size > MAX) throw new Error('That file is bigger than 80 MB, which is more than this page can safely read in your browser.');
+      var wait = el('li'); wait.innerHTML = '<span class="mark wait"></span><div><b>Reading the file…</b></div>'; steps.appendChild(wait);
+      var buf = await file.arrayBuffer();
+      var hashPromise = sha256(buf);
+      await sleep(250);
+      var result = await new Promise(function (resolve, reject) {
+        setTimeout(function () { try { resolve(window.MausiEngine.analyze(new Uint8Array(buf), file.name)); } catch (e) { reject(e); } }, 30);
+      });
+      steps.innerHTML = '';
+      for (var i = 0; i < result.steps.length; i++) {
+        var s = result.steps[i];
+        var li = el('li');
+        li.innerHTML = '<span class="mark ' + (s.ok ? '' : 'no') + '">' + (s.ok ? '✓' : '✗') + '</span><div><b></b><div class="detail"></div></div>';
+        li.querySelector('b').textContent = s.label;
+        li.querySelector('.detail').textContent = s.detail;
+        steps.appendChild(li);
+        await sleep(380);
+      }
+      if (result.problem) {
+        var p = el('li'); p.innerHTML = '<span class="mark no">!</span><div><b class="err"></b></div>';
+        p.querySelector('b').textContent = result.problem; steps.appendChild(p);
+      } else {
+        render(result, await hashPromise, file);
+        results.hidden = false;
+        await sleep(200);
+        $('verdictCard').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+      }
+    } catch (e) {
+      steps.innerHTML = '';
+      var li2 = el('li'); li2.innerHTML = '<span class="mark no">!</span><div><b class="err"></b><div class="detail">Nothing was uploaded; this only happened inside your browser.</div></div>';
+      li2.querySelector('b').textContent = e.message || 'Something went wrong while analysing that file.';
+      steps.appendChild(li2);
+    }
+    busy = false;
+  }
+
+  /* ── rendering ── */
+  function render(r, hash, file) {
+    var v = $('verdictCard');
+    v.innerHTML = '';
+    var wrap = el('div', 'verdict');
+    var sc = el('div', 'score tone-' + r.band.tone);
+    var inner = el('div'); inner.innerHTML = '<span></span><small>out of 10</small>';
+    inner.querySelector('span').textContent = r.score;
+    sc.appendChild(inner); wrap.appendChild(sc);
+    var right = el('div');
+    right.appendChild(el('h2', null, r.band.name));
+    var meter = el('div', 'meter'); meter.setAttribute('aria-hidden', 'true');
+    for (var i = 1; i <= 10; i++) meter.appendChild(el('i', i <= r.score ? 'on ' + (i <= 3 ? 'g' : i <= 5 ? 'y' : i <= 7 ? 'o' : 'r') : ''));
+    right.appendChild(meter);
+    right.appendChild(el('p', null, r.band.msg));
+    var dl = el('dl', 'fileinfo');
+    var add = function (k, val, mono) { dl.appendChild(el('dt', null, k)); dl.appendChild(el('dd', mono ? 'mono' : '', val)); };
+    add('File', r.fileName + ' (' + fmtSize(r.size) + ')');
+    Object.keys(r.summary).forEach(function (k) { add(k, r.summary[k]); });
+    add('SHA-256', hash, true);
+    right.appendChild(dl);
+    var tb = el('div', 'toolbar'); tb.style.marginTop = '14px';
+    var rep = el('button', 'btn small', '⬇ Download report'); rep.type = 'button';
+    rep.onclick = function () { download(r.fileName + '.report.txt', buildReport(r, hash)); };
+    tb.appendChild(rep); right.appendChild(tb);
+    wrap.appendChild(right); v.appendChild(wrap);
+    if (r.notes && r.notes.length) r.notes.forEach(function (n) { v.appendChild(el('div', 'notice', n)); });
+
+    renderFindings(r);
+    renderSource(r, file);
+  }
+
+  function renderFindings(r) {
+    var c = $('findingsCard');
+    c.innerHTML = '';
+    c.appendChild(el('h2', null, 'What it does'));
+    c.appendChild(el('p', 'sub', 'Plain-English notes, from most worrying to least. Each one says what we found in the file and what that usually means.'));
+    var groups = [
+      ['high', 'Serious warning signs'], ['medium', 'Worth a closer look'], ['low', 'Minor things'], ['info', 'About this file']
+    ];
+    var any = false;
+    groups.forEach(function (g) {
+      var list = r.findings.filter(function (f) { return f.sev === g[0]; });
+      if (!list.length) return;
+      any = true;
+      c.appendChild(el('div', 'group-title', g[1] + ' (' + list.length + ')'));
+      list.forEach(function (f) {
+        var d = el('article', 'finding ' + f.sev);
+        var h = el('header');
+        h.appendChild(el('span', 'chip ' + f.sev, f.sev === 'info' ? 'info' : f.sev === 'high' ? 'serious' : f.sev === 'medium' ? 'notable' : 'minor'));
+        h.appendChild(el('h3', null, f.title));
+        h.appendChild(el('span', 'cat', f.cat + (f.w ? ' · +' + f.w : '')));
+        d.appendChild(h);
+        d.appendChild(el('p', null, f.msg));
+        if (f.evidence && f.evidence.length) {
+          var ev = el('div', 'ev');
+          f.evidence.forEach(function (e) { ev.appendChild(el('code', null, e)); });
+          d.appendChild(ev);
+        }
+        c.appendChild(d);
+      });
+    });
+    if (!any) c.appendChild(el('p', null, 'Nothing notable was found: no imports, strings or structures that this tool knows how to explain.'));
+  }
+
+  function listBox(rows, placeholder, fmtRow) {
+    var box = el('div', 'listbox');
+    var f = el('div', 'filter'); var inp = el('input'); inp.type = 'search'; inp.placeholder = placeholder; inp.setAttribute('aria-label', placeholder);
+    f.appendChild(inp); box.appendChild(f);
+    var rowsEl = el('div', 'rows'); box.appendChild(rowsEl);
+    var count = el('div', 'sub'); count.style.padding = '4px 12px'; box.appendChild(count);
+    function draw() {
+      var q = inp.value.trim().toLowerCase();
+      var shown = 0, total = 0;
+      var frag = document.createDocumentFragment();
+      for (var i = 0; i < rows.length; i++) {
+        var t = fmtRow ? fmtRow(rows[i]) : rows[i];
+        if (q && t.toLowerCase().indexOf(q) < 0) continue;
+        total++;
+        if (shown < 1500) { frag.appendChild(el('div', null, t)); shown++; }
+      }
+      rowsEl.textContent = ''; rowsEl.appendChild(frag);
+      count.textContent = total > shown ? 'Showing ' + shown + ' of ' + total + ' matches. Type to narrow it down.' : total + ' shown';
+    }
+    inp.addEventListener('input', draw); draw();
+    return box;
+  }
+
+  function renderSource(r, file) {
+    var c = $('sourceCard');
+    c.innerHTML = '';
+    c.appendChild(el('h2', null, r.source.available ? 'The code' : 'What we can show'));
+    c.appendChild(el('p', 'sub', r.source.label));
+    var tabs = el('div', 'tabs'); tabs.setAttribute('role', 'tablist');
+    var body = el('div');
+    c.appendChild(tabs); c.appendChild(body);
+    var defs = [];
+
+    if (r.kind === 'dotnet') {
+      defs.push(['C# source', function (b) { csView(b, r, 'cs'); }]);
+      defs.push(['IL (low level)', function (b) { csView(b, r, 'il'); }]);
+    } else {
+      if (r.nativeText) defs.push(['Interface', function (b) {
+        b.appendChild(el('div', 'notice', 'No source is available: this is native machine code. Below is everything its headers reveal about what it offers and uses.'));
+        var pre = el('pre', 'code'); pre.innerHTML = highlight(r.nativeText); b.appendChild(pre);
+      }]);
+      if (r.entryHex) defs.push(['Entry point bytes', function (b) {
+        b.appendChild(el('div', 'notice', 'The first 128 bytes of machine code where the program starts running, shown as hex (a disassembler like Ghidra can turn these into assembly).'));
+        b.appendChild(el('pre', 'code', r.entryHex));
+      }]);
+    }
+    if (r.imports && r.imports.length) defs.push(['Imports (' + r.imports.length + ')', function (b) {
+      b.appendChild(listBox(r.imports, 'Filter imports…', function (i) { return i.dll + '  →  ' + i.name + (i.delay ? '  (delay-loaded)' : ''); }));
+    }]);
+    if (r.kind === 'dotnet' && r.net.pinvokes.length) defs.push(['Native calls (' + r.net.pinvokes.length + ')', function (b) {
+      b.appendChild(el('div', 'notice', 'Windows functions this .NET code calls directly (P/Invoke).'));
+      b.appendChild(listBox(r.net.pinvokes, 'Filter…', function (p) { return p.dll + '  →  ' + p.entry; }));
+    }]);
+    if (r.exports && r.exports.length) defs.push(['Exports (' + r.exports.length + ')', function (b) {
+      b.appendChild(listBox(r.exports, 'Filter exports…', function (e) { return '#' + e.ordinal + '  ' + e.name + (e.forward ? '  → ' + e.forward : ''); }));
+    }]);
+    defs.push(['Text strings (' + r.strings.length + ')', function (b) {
+      b.appendChild(el('div', 'notice', 'Readable text found inside the file: web addresses, file names, commands and messages are often the best clue to what it does.'));
+      b.appendChild(listBox(r.strings, 'Search strings…'));
+    }]);
+    if (r.sections && r.sections.length) defs.push(['Sections', function (b) {
+      var t = el('table', 'sec');
+      var head = el('tr'); ['Name', 'Size', 'Access', 'Randomness (entropy)'].forEach(function (h) { head.appendChild(el('th', null, h)); });
+      t.appendChild(head);
+      r.sections.forEach(function (s) {
+        var tr = el('tr');
+        tr.appendChild(el('td', null, s.name || '(unnamed)'));
+        tr.appendChild(el('td', null, fmtSize(s.rawSize)));
+        tr.appendChild(el('td', null, (s.read ? 'R' : '') + (s.write ? 'W' : '') + (s.exec ? 'X' : '') || '-'));
+        tr.appendChild(el('td', null, s.entropy.toFixed(2) + (s.entropy >= 7.2 ? '  (looks packed/encrypted)' : '')));
+        t.appendChild(tr);
+      });
+      var w = el('div'); w.style.overflowX = 'auto'; w.appendChild(t); b.appendChild(w);
+      b.appendChild(el('p', 'sub', 'Entropy runs 0–8. Ordinary code sits around 5–6.5; values above ~7.2 mean the data is compressed or encrypted.'));
+    }]);
+    if (r.kind === 'dotnet' && r.net.resources.length) defs.push(['Embedded resources (' + r.net.resources.length + ')', function (b) {
+      b.appendChild(listBox(r.net.resources, 'Filter…', function (x) { return x.name + '  ·  ' + fmtSize(x.size) + (x.entropy ? '  ·  entropy ' + x.entropy.toFixed(2) : '') + (x.isPE ? '  ·  EXECUTABLE' : ''); }));
+    }]);
+
+    var btns = [];
+    function select(i) {
+      btns.forEach(function (bt, j) { bt.setAttribute('aria-selected', j === i ? 'true' : 'false'); });
+      body.innerHTML = '';
+      defs[i][1](body);
+    }
+    defs.forEach(function (d, i) {
+      var bt = el('button', 'tab', d[0]); bt.type = 'button'; bt.setAttribute('role', 'tab');
+      bt.onclick = function () { select(i); };
+      btns.push(bt); tabs.appendChild(bt);
+    });
+    select(0);
+  }
+
+  function csView(b, r, mode) {
+    var net = r.net;
+    var tools = el('div', 'toolbar');
+    var note = el('div', 'note', mode === 'cs'
+      ? 'Reconstructed from IL. Loops and ifs show up as goto/labels, and names are exactly what the file contains.'
+      : 'The raw instructions the .NET runtime executes (similar to ildasm output).');
+    tools.appendChild(note);
+    var all = el('button', 'btn small', '⬇ Download all as ' + (mode === 'cs' ? '.cs' : '.il')); all.type = 'button';
+    all.onclick = function () {
+      all.textContent = 'Working…';
+      setTimeout(function () {
+        var text = '// Decompiled by Mausi Studios DLL Decompiler from ' + r.fileName + '\n// Approximate output reconstructed from IL.\n\n' + net.fullSource(mode, 5000);
+        download(r.fileName.replace(/\.[^.]+$/, '') + (mode === 'cs' ? '.decompiled.cs' : '.il'), text);
+        all.textContent = '⬇ Download all as ' + (mode === 'cs' ? '.cs' : '.il');
+      }, 20);
+    };
+    tools.appendChild(all);
+    b.appendChild(tools);
+    if (net.obfuscated) b.appendChild(el('div', 'notice', '⚠ This assembly looks obfuscated: many names are scrambled or a single character, so the code below will be hard to read.'));
+    if (net.mixedMode) b.appendChild(el('div', 'notice', 'This is a mixed-mode assembly: it also contains native code that is not shown here.'));
+
+    var v = el('div', 'viewer');
+    var left = el('div', 'typelist');
+    var q = el('input'); q.type = 'search'; q.placeholder = 'Search ' + net.typeList.length + ' types…'; q.setAttribute('aria-label', 'Search types');
+    var ul = el('ul'); left.appendChild(q); left.appendChild(ul);
+    var pre = el('pre', 'code');
+    v.appendChild(left); v.appendChild(pre); b.appendChild(v);
+    var current = 0;
+
+    function show(idx) {
+      current = idx;
+      Array.prototype.forEach.call(ul.querySelectorAll('button'), function (x) { x.setAttribute('aria-current', x.dataset.idx === String(idx) ? 'true' : 'false'); });
+      var text;
+      try { text = net.typeSource(idx, mode); } catch (e) { text = '// Could not decompile this type: ' + e.message; }
+      if (text.length > 300000) text = text.slice(0, 300000) + '\n// … output truncated (use “Download all” for everything)';
+      pre.innerHTML = highlight(text);
+      pre.scrollTop = 0;
+    }
+    function draw() {
+      var s = q.value.trim().toLowerCase();
+      ul.textContent = '';
+      var frag = document.createDocumentFragment(), n = 0;
+      for (var i = 0; i < net.typeList.length && n < 2500; i++) {
+        var t = net.typeList[i];
+        if (s && t.name.toLowerCase().indexOf(s) < 0) continue;
+        var li = el('li'), bt = el('button'); bt.type = 'button'; bt.dataset.idx = t.idx;
+        bt.appendChild(document.createTextNode(t.name));
+        bt.appendChild(el('small', null, t.kind + ' · ' + t.methods + ' methods'));
+        bt.onclick = (function (ix) { return function () { show(ix); }; })(t.idx);
+        li.appendChild(bt); frag.appendChild(li); n++;
+      }
+      ul.appendChild(frag);
+      Array.prototype.forEach.call(ul.querySelectorAll('button'), function (x) { x.setAttribute('aria-current', x.dataset.idx === String(current) ? 'true' : 'false'); });
+    }
+    q.addEventListener('input', draw);
+    draw();
+    var first = net.typeList.find(function (t) { return t.idx > 1 && t.methods > 0; }) || net.typeList[0];
+    if (first) show(first.idx);
+  }
+
+  function buildReport(r, hash) {
+    var L = [];
+    L.push('DLL Decompiler report (Mausi Studios)');
+    L.push('File:   ' + r.fileName + ' (' + fmtSize(r.size) + ')');
+    L.push('SHA-256: ' + hash);
+    Object.keys(r.summary).forEach(function (k) { L.push(k + ': ' + r.summary[k]); });
+    L.push('');
+    L.push('Score: ' + r.score + '/10 — ' + r.band.name);
+    L.push(r.band.msg);
+    L.push('');
+    L.push('What it does:');
+    r.findings.forEach(function (f) {
+      L.push('- [' + f.sev.toUpperCase() + '] ' + f.title);
+      L.push('    ' + f.msg);
+      if (f.evidence && f.evidence.length) L.push('    Evidence: ' + f.evidence.join(' | '));
+    });
+    L.push('');
+    L.push('Static analysis only; not a guarantee of safety.');
+    return L.join('\n');
+  }
+})();
+</script>
+</body>
+</html>
